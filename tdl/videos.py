@@ -199,6 +199,8 @@ def seleccion(o: dict) -> tuple[str, list[str]]:
         exacto = o["id_video"] if o.get("video_con_audio") and not o["id_audio"] \
             else f"{o['id_video']}+{o['id_audio'] or 'ba'}/{o['id_video']}"
         general = f"{exacto}/{general}"
+    elif o["id_audio"]:
+        general = f"bv*+{o['id_audio']}/{general}"
     return general, orden_total
 
 

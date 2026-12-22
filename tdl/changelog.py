@@ -24,6 +24,21 @@ class Version:
 
 VERSIONES: tuple[Version, ...] = (
     Version(
+        numero="0.2.0",
+        fecha="21 de diciembre de 2026",
+        titulo="Códecs, torrents y ribbon",
+        resumen="Elegís cómo se baja cada video, entran los torrents y la ventana estrena ribbon.",
+        cambios=(
+            ("nuevo", "Videos: resolución, códec de video, códec de audio y contenedor a elección, para todos o "
+                      "eligiendo entre las pistas reales de cada uno."),
+            ("nuevo", "Si el sitio no tiene el códec que querés, puede convertirlo con ffmpeg."),
+            ("nuevo", "Cookies del navegador o de un archivo, para sitios que piden cuenta o verificar la edad."),
+            ("nuevo", "Torrents y magnet en la misma lista: elegir archivos, semillas, pares, subida, ratio y siembra."),
+            ("nuevo", "Interfaz tipo ribbon, con color y etiqueta para archivos, videos y torrents, y filtro por tipo."),
+            ("mejora", "Encuentra videos incrustados en páginas comunes, y baja HLS y DASH sueltos."),
+        ),
+    ),
+    Version(
         numero="0.1.0",
         fecha="20 de diciembre de 2026",
         titulo="Primera versión",

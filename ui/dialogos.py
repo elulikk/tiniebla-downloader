@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QTextBrowser,
                                QVBoxLayout)
 
-from tdl import changelog, extractor
-from tdl.config import (APP_NOMBRE, APP_VERSION, CALIDADES_VIDEO, CARPETA_ASSETS, ESTUDIO, UBICACION, Ajustes)
+from tdl import changelog, extractor, plugins, videos
+from tdl.config import (APP_NOMBRE, APP_VERSION, CARPETA_ASSETS, ESTUDIO, UBICACION, Ajustes)
 from ui import tema
 
 
@@ -71,6 +71,7 @@ class DialogoAcerca(QDialog):
             "• Python y PySide6 / Qt (LGPL)<br>"
             "• requests (Apache 2.0) para las descargas HTTP<br>"
             "• yt-dlp (Unlicense) para los videos, y ffmpeg si está instalado<br>"
+            "• libtorrent (BSD) para los torrents<br>"
             "• py7zr (LGPL) y 7-Zip para extraer .7z y .rar<br><br>"
             "Inspirado en las ideas de JDownloader 2 (AppWork GmbH). Tiniebla Downloader está escrito de cero "
             "y no comparte código con él.</p>")
@@ -82,6 +83,31 @@ class DialogoAcerca(QDialog):
         lay.setContentsMargins(24, 24, 24, 16)
         for w in (logo, nombre, version, texto, cerrar):
             lay.addWidget(w)
+
+
+# ─── Plugins ─────────────────────────────────────────────────────────────────
+
+class DialogoPlugins(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Servidores y plugins")
+        self.resize(560, 440)
+        t = QTextBrowser()
+        filas = "".join(f"<li><b>{escape(p.titulo or p.nombre)}</b></li>" for p in plugins.todos())
+        errores = "".join(f"<li style='color:{tema.ROJO2}'>{escape(n)}: {escape(e)}</li>"
+                          for n, e in plugins.errores.items())
+        t.setHtml(f"<h3>Con plugin propio</h3><ul>{filas}</ul>"
+                  + (f"<h3>No se pudieron cargar</h3><ul>{errores}</ul>" if errores else "")
+                  + "<h3>Sin plugin</h3><p>Links directos HTTP y HTTPS, videos de los sitios que conoce yt-dlp, "
+                  "HLS y DASH, torrents y magnet.</p>"
+                  f"<h3>Agregar los tuyos</h3><p>Los .py van en <code>{escape(plugins.carpeta_propios())}</code> y se "
+                  "cargan al abrir. Corren con los permisos del programa: poné solo los que conozcas.</p>")
+        cerrar = QDialogButtonBox(QDialogButtonBox.Close)
+        cerrar.button(QDialogButtonBox.Close).setText("Cerrar")
+        cerrar.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(t)
+        lay.addWidget(cerrar)
 
 
 # ─── Ajustes ──────────────────────────────────────────────────────────────────
@@ -122,13 +148,26 @@ class DialogoAjustes(QDialog):
         f1.addRow("Conexiones por archivo:", self.segmentos)
         f1.addRow("Límite de velocidad:", self.limite)
 
-        self.calidad = QComboBox()
-        for clave, texto in CALIDADES_VIDEO.items():
-            self.calidad.addItem(texto, clave)
-        self.calidad.setCurrentIndex(max(0, self.calidad.findData(ajustes.calidad_video)))
+        self.cookies = QComboBox()
+        for clave, texto in videos.NAVEGADORES.items():
+            self.cookies.addItem(texto, clave)
+        self.cookies.setCurrentIndex(max(0, self.cookies.findData(ajustes.cookies_navegador)))
+        self.archivo_cookies = QLineEdit(ajustes.cookies_archivo)
+        self.archivo_cookies.setPlaceholderText("Solo si elegiste «Archivo cookies.txt»")
+        buscar = QPushButton("Elegir…")
+        buscar.clicked.connect(self._elegir_cookies)
+        fila_cookies = QHBoxLayout()
+        fila_cookies.addWidget(self.archivo_cookies)
+        fila_cookies.addWidget(buscar)
+        nota = QLabel("Para videos que piden cuenta o verificar la edad. Se usan solo con el sitio del video. Chrome y "
+                      "Edge suelen bloquear la lectura: Firefox anda mejor.")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{tema.APAGADO};font-size:9pt")
         video = QGroupBox("Videos")
         f2 = QFormLayout(video)
-        f2.addRow("Calidad:", self.calidad)
+        f2.addRow("Cookies de:", self.cookies)
+        f2.addRow("cookies.txt:", fila_cookies)
+        f2.addRow(nota)
 
         self.extraer = QCheckBox("Extraer .zip / .7z / .rar / .tar al terminar")
         self.extraer.setChecked(ajustes.auto_extraer)
@@ -164,13 +203,20 @@ class DialogoAjustes(QDialog):
         if carpeta:
             self.carpeta.setText(os.path.normpath(carpeta))
 
+    def _elegir_cookies(self):
+        ruta, _ = QFileDialog.getOpenFileName(self, "Archivo de cookies", "", "cookies.txt (*.txt)")
+        if ruta:
+            self.archivo_cookies.setText(os.path.normpath(ruta))
+            self.cookies.setCurrentIndex(self.cookies.findData("archivo"))
+
     def _guardar(self):
         a = self.ajustes
         a.carpeta_descargas = self.carpeta.text().strip() or a.carpeta_descargas
         a.simultaneas = self.simultaneas.value()
         a.segmentos = self.segmentos.value()
         a.limite_kbs = self.limite.value()
-        a.calidad_video = self.calidad.currentData()
+        a.cookies_navegador = self.cookies.currentData()
+        a.cookies_archivo = self.archivo_cookies.text().strip()
         a.auto_extraer = self.extraer.isChecked()
         a.borrar_tras_extraer = self.borrar.isChecked()
         a.vigilar_portapapeles = self.portapapeles.isChecked()

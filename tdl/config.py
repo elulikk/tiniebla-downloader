@@ -9,7 +9,7 @@ import os
 from dataclasses import asdict, dataclass, fields
 
 APP_NOMBRE = "Tiniebla Downloader"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 ESTUDIO = "Tiniebla Studio"
 UBICACION = "San Martín de los Andes, Argentina"
 

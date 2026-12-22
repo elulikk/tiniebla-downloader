@@ -44,6 +44,7 @@ YT = [_a("aud1", "mp4a.40.2", 129), _a("aud2", "opus", 128),
     ({"vcodec": "h264", "convertir": True}, "v2160+aud2"),    # manda la resolución: se convierte después
     ({"modo": "audio", "acodec": "aac"}, "aud1"),
     ({"id_video": "v1080", "id_audio": "aud1"}, "v1080+aud1"),
+    ({"altura": 1080, "vcodec": "h264", "id_audio": "aud1"}, "h1080+aud1"),
     ({"id_video": "ya-no-existe"}, "a2160+aud2"),
 ])
 def test_seleccion(o, esperado):

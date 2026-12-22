@@ -7,6 +7,8 @@ purple) y las líneas laterales con resplandor de ui/bordes.py, que toman el col
 """
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 
+from tdl.config import CARPETA_ASSETS
+
 FONDO = "#14161a"        # canvas_bg
 TARJETA = "#1e222b"      # card_bg
 TARJETA2 = "#161b22"
@@ -28,10 +30,12 @@ ROJO2 = "#ff5555"
 VIOLETA = "#a855f7"
 
 # Color de cada pestaña (franja de arriba y líneas laterales), como los módulos de MAGNETO
-COLOR_PESTANIA = {"descargas": CIAN, "grabber": VIOLETA, "novedades": VERDE}
+COLOR_TIPO = {"http": "#3b82f6", "video": "#ec4899", "torrent": "#84cc16"}
+COLOR_PESTANIA = {"descargas": CIAN, "grabber": VIOLETA, "video": COLOR_TIPO["video"],
+                  "torrents": COLOR_TIPO["torrent"], "conexion": AZUL, "programa": VERDE}
 
 COLOR_ESTADO = {"cola": APAGADO, "bajando": CIAN, "pausada": AMBAR, "lista": VERDE, "error": ROJO2,
-                "extrayendo": VIOLETA}
+                "extrayendo": VIOLETA, "espera": AMBAR, "sembrando": COLOR_TIPO["torrent"]}
 
 
 def _primera(familias: list[str], respaldo: str) -> str:
@@ -77,13 +81,14 @@ def _acentos_pestanias() -> str:
         tinte = QColor((tinte.red() * 4 + c.red()) // 5, (tinte.green() * 4 + c.green()) // 5,
                        (tinte.blue() * 4 + c.blue()) // 5).darker(140)
         reglas.append(
-            f'QTabWidget#pestanias[tab_accent="{nombre}"] > QTabBar::tab:selected {{'
+            f'QTabWidget#ribbon[tab_accent="{nombre}"] > QTabBar::tab:selected {{'
             f" background-color: {tinte.name()}; border: 1px solid rgba({c.red()},{c.green()},{c.blue()},0.45);"
             f" border-top: 3px solid {color}; border-bottom: none; }}")
     return "\n".join(reglas)
 
 
 def hoja_de_estilos() -> str:
+    assets = CARPETA_ASSETS.replace("\\", "/")
     mono = fuente_mono()
     return f"""
 * {{ outline: none; }}
@@ -92,10 +97,23 @@ QMainWindow, QDialog {{ background: {FONDO}; }}
 QToolTip {{ background: {TARJETA2}; color: {TEXTO2}; border: 1px solid rgba(0, 229, 255, 0.45); padding: 4px 6px; }}
 
 /* --- Cabecera con el logo --- */
-QWidget#cabecera {{ background: {FONDO}; }}
 QFrame#lineaCabecera {{ background-color: rgba(0, 0, 0, 0.45); border-top: 1px solid rgba(255, 255, 255, 0.08);
                         max-height: 2px; min-height: 2px; }}
 QLabel#logoTexto {{ color: {CIAN_LOGO}; background: transparent; }}
+QTabWidget#ribbon QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 2px 3px;
+    font-size: 8pt; color: {TEXTO2}; background: transparent; }}
+QTabWidget#ribbon QToolButton:hover {{ background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18); }}
+QTabWidget#ribbon QToolButton:pressed {{ background-color: rgba(255, 255, 255, 0.15); }}
+QTabWidget#ribbon QToolButton:checked {{ background-color: rgba(0, 229, 255, 0.14);
+    border: 1px solid rgba(0, 229, 255, 0.45); color: #ffffff; }}
+QTabWidget#ribbon QToolButton:disabled {{ color: #5c6370; }}
+QWidget#grupoRibbon {{ border: none; border-right: 1px solid rgba(128, 128, 128, 0.28); background: transparent; }}
+QLabel#rotuloGrupo {{ font-size: 7pt; font-weight: bold; color: #888888; background: transparent; }}
+QLabel#campoRibbon {{ font-size: 8.5pt; color: {APAGADO}; background: transparent; }}
+QTabWidget#ribbon QComboBox, QTabWidget#ribbon QSpinBox, QTabWidget#ribbon QDoubleSpinBox {{ padding: 2px 6px;
+    font-size: 8.5pt; min-height: 18px; }}
+QTabWidget#ribbon QCheckBox {{ font-size: 8.5pt; }}
 QLabel#rotulo {{ color: #888888; font-size: 8.5pt; background: transparent; }}
 
 /* --- Barra de estado --- */
@@ -118,11 +136,11 @@ QPushButton[variant="purple"]:hover {{ background-color: #7d3c98; }}
 QPushButton:disabled {{ background-color: rgba(255, 255, 255, 0.03); color: #666666; border: 1px solid #3a3a3a; }}
 
 /* --- Pestañas estilo ribbon --- */
-QTabWidget#pestanias::pane {{ border: none; border-top: 1px solid {BORDE}; top: -1px; }}
-QTabWidget#pestanias > QTabBar::tab {{ height: 32px; padding: 0px 18px; font-size: 9.5pt; font-weight: bold;
+QTabWidget#ribbon::pane {{ border: none; border-top: 1px solid {BORDE}; background: {TARJETA2}; top: -1px; }}
+QTabWidget#ribbon > QTabBar::tab {{ height: 32px; padding: 0px 18px; font-size: 9.5pt; font-weight: bold;
     color: {APAGADO}; background-color: transparent; border: 1px solid transparent;
     border-top: 3px solid transparent; margin-right: 3px; border-top-left-radius: 4px; border-top-right-radius: 4px; }}
-QTabWidget#pestanias > QTabBar::tab:hover:!selected {{ color: #ffffff; background-color: rgba(255, 255, 255, 0.08); }}
+QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ color: #ffffff; background-color: rgba(255, 255, 255, 0.08); }}
 {_acentos_pestanias()}
 
 /* --- Tablas y listados --- */
@@ -136,13 +154,17 @@ QTableCornerButton::section {{ background: {TARJETA2}; border: none; }}
 QTextBrowser, QPlainTextEdit, QTextEdit {{ background: {TARJETA}; border: 1px solid {BORDE}; border-radius: 4px; }}
 
 /* --- Campos --- */
-QLineEdit, QSpinBox, QComboBox {{ background-color: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ background-color: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 4px; padding: 5px 8px; color: {TEXTO2}; }}
 QLineEdit:hover, QSpinBox:hover, QComboBox:hover {{ border: 1px solid rgba(0, 229, 255, 0.35); }}
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ background-color: rgba(0, 0, 0, 0.35);
     border: 1px solid {CIAN_BORDE}; }}
 QComboBox QAbstractItemView {{ background-color: {TARJETA2}; color: {TEXTO2}; border: 1px solid rgba(0, 229, 255, 0.45);
     selection-background-color: rgba(0, 229, 255, 0.18); }}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ width: 16px; border: none; background: transparent; }}
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{ background: rgba(0, 229, 255, 0.18); }}
+QAbstractSpinBox::up-arrow {{ image: url("{assets}/flecha_arriba.svg"); width: 8px; height: 8px; }}
+QAbstractSpinBox::down-arrow {{ image: url("{assets}/flecha_abajo.svg"); width: 8px; height: 8px; }}
 QCheckBox {{ spacing: 8px; background: transparent; }}
 QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 3px;
     background: rgba(255, 255, 255, 0.06); }}

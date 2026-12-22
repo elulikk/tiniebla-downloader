@@ -211,7 +211,8 @@ def bajar(d, gestor, parar: threading.Event) -> None:
         h.pause()
         _guardar([d.id])
         return
-    d.opciones["sembrar"] = gestor.ajustes.torrent_ratio > 0
+    # «auto» corta solo al llegar al ratio; si la prende el usuario (True), sigue hasta que la corte
+    d.opciones["sembrar"] = "auto" if gestor.ajustes.torrent_ratio > 0 else False
     if not d.opciones["sembrar"]:
         h.pause()
     _guardar([d.id])
@@ -239,7 +240,7 @@ def cuidar(descargas, ajustes: Ajustes) -> None:
         except RuntimeError:
             d.opciones["sembrar"] = False
             continue
-        if d.opciones["vivo"]["ratio"] >= ajustes.torrent_ratio:
+        if d.opciones["sembrar"] == "auto" and d.opciones["vivo"]["ratio"] >= ajustes.torrent_ratio:
             sembrar(d, False)
 
 

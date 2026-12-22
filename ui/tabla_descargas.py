@@ -1,35 +1,68 @@
 """
 Tiniebla Downloader - Tabla de descargas
 ========================================
-Modelo sobre la lista de `Gestor` (se refresca entero cada medio segundo: es barato y evita desfasajes con los
-hilos) y un delegado que dibuja la barra de progreso con los colores de la marca.
+Archivos, videos y torrents en la misma lista. Cada tipo tiene su color: la franja de la izquierda y la etiqueta.
+El modelo se refresca entero cada medio segundo: es barato y evita desfasajes con los hilos.
 """
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, Qt
+from urllib.parse import urlparse
+
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
-from tdl import formato
-from tdl.motor import BAJANDO, ERROR, EXTRAYENDO, LISTA, NOMBRES_ESTADO, Gestor
-from ui import tema
+from tdl import formato, plugins, videos
+from tdl.motor import BAJANDO, EXTRAYENDO, LISTA, NOMBRES_ESTADO, Gestor
+from ui import iconos, tema
 
-COLUMNAS = ("Nombre", "Paquete", "Tamaño", "Progreso", "Velocidad", "Restante", "Estado")
-COL_NOMBRE, COL_PAQUETE, COL_TAMANIO, COL_PROGRESO, COL_VELOCIDAD, COL_RESTANTE, COL_ESTADO = range(len(COLUMNAS))
+COLUMNAS = ("Tipo", "Nombre", "Detalles", "Tamaño", "Progreso", "Velocidad", "Restante", "Estado", "Paquete")
+(COL_TIPO, COL_NOMBRE, COL_DETALLES, COL_TAMANIO, COL_PROGRESO, COL_VELOCIDAD, COL_RESTANTE, COL_ESTADO,
+ COL_PAQUETE) = range(len(COLUMNAS))
+NOMBRES_TIPO = {"http": "Archivo", "video": "Video", "torrent": "Torrent"}
+
+
+def tipo_visible(d) -> str:
+    """Un video de solo audio se muestra como audio, pero se filtra junto con los videos."""
+    return "Audio" if d.tipo == "video" and d.opciones.get("modo") == "audio" else NOMBRES_TIPO.get(d.tipo, d.tipo)
+
+
+def detalles(d) -> str:
+    if d.tipo == "video":
+        return videos.describir(d.opciones)
+    if d.tipo == "torrent":
+        v = d.opciones.get("vivo")
+        if not v:
+            return ""
+        subida = f" · ↑ {formato.velocidad(v['subida'])}" if v["subida"] > 1 else ""
+        return f"{v['semillas']} semillas · {v['pares']} pares{subida} · ratio {v['ratio']:.2f}"
+    p = plugins.por_nombre(d.plugin) if d.plugin else None
+    return p.titulo if p else (urlparse(d.url).hostname or "")
+
+
+def estado_visible(d) -> str:
+    return "sembrando" if d.estado == LISTA and d.opciones.get("sembrar") else d.estado
 
 
 class ModeloDescargas(QAbstractTableModel):
     def __init__(self, gestor: Gestor, parent=None):
         super().__init__(parent)
         self.gestor = gestor
+        self.filtro = ""            # "" = todo, o un tipo
         self._filas = list(gestor.descargas)
 
     def refrescar(self) -> None:
-        actuales = list(self.gestor.descargas)
-        if [d.id for d in actuales] != [d.id for d in self._filas]:
+        actuales = [d for d in self.gestor.descargas if not self.filtro or d.tipo == self.filtro]
+        antes, ahora = [d.id for d in self._filas], [d.id for d in actuales]
+        if antes == ahora:
+            if self._filas:
+                self.dataChanged.emit(self.index(0, 0), self.index(len(self._filas) - 1, len(COLUMNAS) - 1))
+        elif ahora[:len(antes)] == antes:       # se agregaron al final: no se pierde la selección
+            self.beginInsertRows(QModelIndex(), len(antes), len(ahora) - 1)
+            self._filas = actuales
+            self.endInsertRows()
+        else:
             self.beginResetModel()
             self._filas = actuales
             self.endResetModel()
-        elif self._filas:
-            self.dataChanged.emit(self.index(0, 0), self.index(len(self._filas) - 1, len(COLUMNAS) - 1))
 
     def descarga(self, fila: int):
         return self._filas[fila] if 0 <= fila < len(self._filas) else None
@@ -41,8 +74,11 @@ class ModeloDescargas(QAbstractTableModel):
         return len(COLUMNAS)
 
     def headerData(self, seccion, orientacion, rol=Qt.DisplayRole):
-        if orientacion == Qt.Horizontal and rol == Qt.DisplayRole:
-            return COLUMNAS[seccion]
+        if orientacion == Qt.Horizontal:
+            if rol == Qt.DisplayRole:
+                return COLUMNAS[seccion]
+            if rol == Qt.TextAlignmentRole:
+                return int(Qt.AlignLeft | Qt.AlignVCenter)
         return None
 
     def data(self, indice, rol=Qt.DisplayRole):
@@ -51,43 +87,78 @@ class ModeloDescargas(QAbstractTableModel):
             return None
         col = indice.column()
         if rol == Qt.DisplayRole:
-            if col == COL_NOMBRE:
-                return d.nombre or d.url
-            if col == COL_PAQUETE:
-                return d.paquete
-            if col == COL_TAMANIO:
-                return formato.tamanio(d.tamanio)
-            if col == COL_PROGRESO:
-                return d.progreso_extraccion if d.estado == EXTRAYENDO else d.fraccion
-            if col == COL_VELOCIDAD:
-                return formato.velocidad(d.velocidad) if d.estado == BAJANDO else ""
-            if col == COL_RESTANTE:
-                if d.estado == BAJANDO and d.tamanio and d.velocidad > 1:
-                    return formato.tiempo((d.tamanio - d.bajado) / d.velocidad)
-                return ""
+            return self._texto(d, col)
+        if rol == Qt.ForegroundRole:
             if col == COL_ESTADO:
-                texto = NOMBRES_ESTADO.get(d.estado, d.estado)
-                return f"{texto} · {d.detalle}" if d.detalle else texto
-        if rol == Qt.ForegroundRole and col == COL_ESTADO:
-            return QBrush(QColor(tema.COLOR_ESTADO.get(d.estado, tema.TEXTO)))
-        if rol == Qt.ForegroundRole and col in (COL_PAQUETE, COL_TAMANIO, COL_VELOCIDAD, COL_RESTANTE):
-            return QBrush(QColor(tema.APAGADO))
+                return QBrush(QColor(tema.COLOR_ESTADO.get(estado_visible(d), tema.TEXTO)))
+            return None if col == COL_NOMBRE else QBrush(QColor(tema.APAGADO))
         if rol == Qt.ToolTipRole:
-            partes = [d.nombre or "", d.url, f"Carpeta: {d.carpeta}"]
-            if d.detalle:
-                partes.append(d.detalle)
-            return "\n".join(p for p in partes if p)
+            return "\n".join(p for p in (d.nombre, d.url[:300], f"Carpeta: {d.carpeta}", detalles(d), d.detalle) if p)
         if rol == Qt.TextAlignmentRole and col in (COL_TAMANIO, COL_VELOCIDAD, COL_RESTANTE):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if rol == Qt.UserRole:
-            return d.estado
+            return d
         return None
+
+    @staticmethod
+    def _texto(d, col):
+        if col == COL_TIPO:
+            return tipo_visible(d)
+        if col == COL_NOMBRE:
+            return d.nombre or d.url
+        if col == COL_DETALLES:
+            return detalles(d)
+        if col == COL_TAMANIO:
+            return formato.tamanio(d.tamanio)
+        if col == COL_PROGRESO:
+            return d.progreso_extraccion if d.estado == EXTRAYENDO else d.fraccion
+        if col == COL_VELOCIDAD:
+            return formato.velocidad(d.velocidad) if d.estado == BAJANDO else ""
+        if col == COL_RESTANTE:
+            if d.estado == BAJANDO and d.tamanio and d.velocidad > 1:
+                return formato.tiempo((d.tamanio - d.bajado) / d.velocidad)
+            return ""
+        if col == COL_ESTADO:
+            estado = estado_visible(d)
+            texto = "Sembrando" if estado == "sembrando" else NOMBRES_ESTADO.get(estado, estado)
+            return f"{texto} · {d.detalle}" if d.detalle else texto
+        return d.paquete
+
+
+class DelegadoTipo(QStyledItemDelegate):
+    """Franja de color, ícono y nombre del tipo."""
+
+    def paint(self, painter: QPainter, opcion, indice):
+        d = indice.data(Qt.UserRole)
+        color = QColor(tema.COLOR_TIPO.get(d.tipo, tema.APAGADO))
+        texto = indice.data(Qt.DisplayRole)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        if opcion.state & QStyle.State_Selected:
+            painter.fillRect(opcion.rect, QColor(tema.SELECCION))
+        r = opcion.rect
+        painter.fillRect(QRect(r.left(), r.top(), 4, r.height()), color)
+        placa = QRectF(r.left() + 10, r.top() + 4, r.width() - 16, r.height() - 8)
+        fondo = QColor(color)
+        fondo.setAlpha(38)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(fondo)
+        painter.drawRoundedRect(placa, 4, 4)
+        icono = "audio" if texto == "Audio" else {"http": "archivo"}.get(d.tipo, d.tipo)
+        painter.drawPixmap(int(placa.left()) + 6, int(placa.center().y()) - 7, iconos.pixmap(icono, color.name(), 15))
+        painter.setPen(color)
+        f = painter.font()
+        f.setBold(True)
+        f.setPointSizeF(8.5)
+        painter.setFont(f)
+        painter.drawText(placa.adjusted(27, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, texto)
+        painter.restore()
 
 
 class DelegadoProgreso(QStyledItemDelegate):
     def paint(self, painter: QPainter, opcion, indice):
-        fraccion = float(indice.data(Qt.DisplayRole) or 0)
-        estado = indice.data(Qt.UserRole)
+        fraccion = max(0.0, min(1.0, float(indice.data(Qt.DisplayRole) or 0)))
+        estado = estado_visible(indice.data(Qt.UserRole))
         painter.save()
         if opcion.state & QStyle.State_Selected:
             painter.fillRect(opcion.rect, QColor(tema.SELECCION))
@@ -95,12 +166,9 @@ class DelegadoProgreso(QStyledItemDelegate):
         painter.setPen(QPen(QColor(tema.BORDE)))
         painter.setBrush(QColor(tema.FONDO))
         painter.drawRect(caja)
-        color = QColor(tema.COLOR_ESTADO.get(estado, tema.CIAN)).darker(115)
-        if estado == "cola":
-            color = QColor(tema.BORDE)
-        lleno = QRect(caja.left() + 1, caja.top() + 1, int((caja.width() - 1) * max(0.0, min(1.0, fraccion))),
-                      caja.height() - 1)
-        painter.fillRect(lleno, color)
+        color = QColor(tema.BORDE) if estado == "cola" else QColor(tema.COLOR_ESTADO.get(estado, tema.CIAN)).darker(150)
+        painter.fillRect(QRect(caja.left() + 1, caja.top() + 1, int((caja.width() - 1) * fraccion),
+                               caja.height() - 1), color)
         painter.setPen(QColor("#ffffff"))
         f = painter.font()
         f.setFamily(tema.fuente_mono())

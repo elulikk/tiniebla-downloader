@@ -7,16 +7,18 @@ nombre, tamaño, si es video, si está caído. Elegís cuáles y los mandás a l
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtGui import QBrush, QColor, QIcon
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
-from tdl import formato, linkgrabber
+from tdl import formato, linkgrabber, videos
 from tdl.linkgrabber import Enlace
-from ui import tema
+from ui import iconos, tema
+from ui.elegir import DialogoArchivos, DialogoFormato
+from ui.tabla_descargas import NOMBRES_TIPO
 
-C_NOMBRE, C_TAMANIO, C_TIPO, C_ESTADO, C_URL = range(5)
+C_NOMBRE, C_TIPO, C_FORMATO, C_TAMANIO, C_ESTADO, C_URL = range(6)
 
 
 class _Puente(QObject):
@@ -42,14 +44,9 @@ class PestaniaGrabber(QWidget):
         self.texto.setMaximumHeight(120)
         buscar = QPushButton("Buscar links")
         buscar.setProperty("variant", "primary")
-        buscar.clicked.connect(self._buscar_en_texto)
-        self.vigia = QCheckBox("Vigilar el portapapeles")
-        self.vigia.setToolTip("Si copiás un link en cualquier programa, aparece acá solo.")
-        self.vigia.setChecked(ajustes.vigilar_portapapeles)
-        self.vigia.toggled.connect(self._cambio_vigia)
+        buscar.clicked.connect(self.buscar_en_texto)
         arriba_botones = QHBoxLayout()
         arriba_botones.addWidget(buscar)
-        arriba_botones.addWidget(self.vigia)
         arriba_botones.addStretch()
 
         arriba = QWidget()
@@ -59,13 +56,14 @@ class PestaniaGrabber(QWidget):
         la.addLayout(arriba_botones)
 
         self.arbol = QTreeWidget()
-        self.arbol.setHeaderLabels(["Nombre", "Tamaño", "Tipo", "Estado", "Link"])
+        self.arbol.setHeaderLabels(["Nombre", "Tipo", "Formato", "Tamaño", "Estado", "Link"])
         self.arbol.setRootIsDecorated(False)
         self.arbol.setAlternatingRowColors(True)
         self.arbol.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.arbol.itemDoubleClicked.connect(self._doble_clic)
         cab = self.arbol.header()
         cab.setSectionResizeMode(C_NOMBRE, QHeaderView.Stretch)
-        for c, ancho in ((C_TAMANIO, 90), (C_TIPO, 70), (C_ESTADO, 230), (C_URL, 260)):
+        for c, ancho in ((C_TIPO, 90), (C_FORMATO, 210), (C_TAMANIO, 80), (C_ESTADO, 230), (C_URL, 200)):
             cab.setSectionResizeMode(c, QHeaderView.Interactive)
             cab.resizeSection(c, ancho)
 
@@ -74,25 +72,12 @@ class PestaniaGrabber(QWidget):
         self.paquete.setMaximumWidth(260)
         agregar = QPushButton("Agregar y empezar")
         agregar.setProperty("variant", "success")
-        agregar.clicked.connect(lambda: self._mandar(True))
-        en_pausa = QPushButton("Agregar en pausa")
-        en_pausa.clicked.connect(lambda: self._mandar(False))
-        marcar = QPushButton("Marcar todo")
-        marcar.clicked.connect(lambda: self._marcar_todo(True))
-        caidos = QPushButton("Quitar caídos")
-        caidos.clicked.connect(self._quitar_caidos)
-        vaciar = QPushButton("Vaciar")
-        vaciar.clicked.connect(self.vaciar)
+        agregar.clicked.connect(lambda: self.mandar(True))
         self.resumen = QLabel("")
         self.resumen.setObjectName("rotulo")
         abajo = QHBoxLayout()
         abajo.addWidget(self.paquete)
         abajo.addWidget(agregar)
-        abajo.addWidget(en_pausa)
-        abajo.addSpacing(12)
-        abajo.addWidget(marcar)
-        abajo.addWidget(caidos)
-        abajo.addWidget(vaciar)
         abajo.addStretch()
         abajo.addWidget(self.resumen)
 
@@ -112,11 +97,7 @@ class PestaniaGrabber(QWidget):
 
     # ─── Entrada de links ─────────────────────────────────────────────────────
 
-    def _cambio_vigia(self, prendido: bool):
-        self.ajustes.vigilar_portapapeles = prendido
-        self.ajustes.guardar()
-
-    def _buscar_en_texto(self):
+    def buscar_en_texto(self):
         n = self.agregar_texto(self.texto.toPlainText())
         if n:
             self.texto.clear()
@@ -124,10 +105,13 @@ class PestaniaGrabber(QWidget):
 
     def agregar_texto(self, texto: str) -> int:
         """Busca links en `texto` y revisa los que no estaban. Devuelve cuántos agregó."""
-        nuevos = [u for u in linkgrabber.extraer_links(texto) if u not in self._vistos]
+        return self.agregar_links(linkgrabber.extraer_links(texto))
+
+    def agregar_links(self, links: list[str]) -> int:
+        nuevos = [u for u in links if u not in self._vistos]
         for url in nuevos:
             self._vistos.add(url)
-            item = QTreeWidgetItem([linkgrabber.red.nombre_desde_url(url) or url, "", "", "Revisando…", url])
+            item = QTreeWidgetItem([linkgrabber.red.nombre_desde_url(url) or url, "", "", "", "Revisando…", url])
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(C_NOMBRE, Qt.Unchecked)
             item.setForeground(C_ESTADO, QBrush(QColor(tema.APAGADO)))
@@ -138,7 +122,7 @@ class PestaniaGrabber(QWidget):
         return len(nuevos)
 
     def _revisar(self, url: str):
-        self._puente.listo.emit(url, linkgrabber.revisar(url))
+        self._puente.listo.emit(url, linkgrabber.revisar(url, self.ajustes))
 
     def _llego(self, url: str, enlaces: list):
         item = self._items_por_url.pop(url, None)
@@ -157,23 +141,74 @@ class PestaniaGrabber(QWidget):
         estado = {"ok": "En línea", "caido": "Caído"}.get(e.estado, e.estado)
         if e.detalle:
             estado = f"{estado} · {e.detalle}"
-        item = QTreeWidgetItem([e.nombre or e.url, formato.tamanio(e.tamanio) if e.tamanio else "",
-                                "Video" if e.tipo == "video" else "Archivo", estado, e.url])
+        item = QTreeWidgetItem([e.nombre or e.url, NOMBRES_TIPO.get(e.tipo, e.tipo), self._formato(e),
+                                formato.tamanio(e.tamanio) if e.tamanio else "", estado, e.url])
+        color = tema.COLOR_TIPO.get(e.tipo, tema.APAGADO)
+        item.setIcon(C_TIPO, QIcon(iconos.pixmap({"http": "archivo"}.get(e.tipo, e.tipo), color, 16)))
+        item.setForeground(C_TIPO, QBrush(QColor(color)))
         item.setData(C_NOMBRE, Qt.UserRole, e)
         item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
         item.setCheckState(C_NOMBRE, Qt.Checked if e.estado == "ok" else Qt.Unchecked)
         item.setToolTip(C_NOMBRE, e.url)
         item.setForeground(C_ESTADO, QBrush(QColor(tema.VERDE if e.estado == "ok" else tema.ROJO)))
-        for c in (C_TAMANIO, C_TIPO, C_URL):
+        for c in (C_TAMANIO, C_FORMATO, C_URL):
             item.setForeground(c, QBrush(QColor(tema.APAGADO)))
         return item
+
+    # ─── Formato de cada video y archivos de cada torrent ─────────────────────
+
+    def _formato(self, e: Enlace) -> str:
+        if e.estado != "ok":
+            return ""
+        if e.tipo == "video":
+            return videos.describir(e.extra.get("opciones") or videos.opciones_de(self.ajustes))
+        if e.tipo == "torrent" and e.extra.get("excluidos"):
+            return f"{len(e.extra['archivos']) - len(e.extra['excluidos'])} de {len(e.extra['archivos'])} archivos"
+        return ""
+
+    def refrescar_formatos(self) -> None:
+        """Cambiaron las preferencias: se actualizan los que no tienen un formato elegido a mano."""
+        for it in self._items():
+            e = it.data(C_NOMBRE, Qt.UserRole)
+            if e is not None:
+                it.setText(C_FORMATO, self._formato(e))
+
+    def elegido(self) -> Enlace | None:
+        """El link seleccionado, si es uno solo y está revisado."""
+        items = self.arbol.selectedItems()
+        return items[0].data(C_NOMBRE, Qt.UserRole) if len(items) == 1 else None
+
+    def elegir_formato(self) -> None:
+        e = self.elegido()
+        if e is None or e.tipo != "video":
+            return
+        dialogo = DialogoFormato(e.url, e.nombre, e.extra.get("opciones") or videos.opciones_de(self.ajustes),
+                                 e.extra.get("formatos"), self.ajustes, self)
+        if dialogo.exec():
+            e.extra["opciones"] = dialogo.opciones
+            self.refrescar_formatos()
+
+    def elegir_archivos(self) -> None:
+        e = self.elegido()
+        if e is None or not e.extra.get("archivos"):
+            return
+        dialogo = DialogoArchivos(e.nombre, e.extra["archivos"], e.extra.get("excluidos", []), self)
+        if dialogo.exec():
+            e.extra["excluidos"], e.tamanio = dialogo.excluidos, dialogo.tamanio
+            self.refrescar_formatos()
+            self.arbol.selectedItems()[0].setText(C_TAMANIO, formato.tamanio(e.tamanio))
+
+    def _doble_clic(self, *_):
+        e = self.elegido()
+        if e is not None:
+            (self.elegir_archivos if e.tipo == "torrent" else self.elegir_formato)()
 
     # ─── Salida ───────────────────────────────────────────────────────────────
 
     def _items(self):
         return [self.arbol.topLevelItem(i) for i in range(self.arbol.topLevelItemCount())]
 
-    def _mandar(self, empezar: bool):
+    def mandar(self, empezar: bool):
         elegidos = [it for it in self._items()
                     if it.checkState(C_NOMBRE) == Qt.Checked and it.data(C_NOMBRE, Qt.UserRole) is not None]
         if not elegidos:
@@ -186,12 +221,12 @@ class PestaniaGrabber(QWidget):
         self.resumen.setText(f"{len(enlaces)} enviados a Descargas")
         self._contar()
 
-    def _marcar_todo(self, marcado: bool):
+    def marcar_todo(self, marcado: bool = True):
         for it in self._items():
             if it.data(C_NOMBRE, Qt.UserRole) is not None:
                 it.setCheckState(C_NOMBRE, Qt.Checked if marcado else Qt.Unchecked)
 
-    def _quitar_caidos(self):
+    def quitar_caidos(self):
         for it in self._items():
             e = it.data(C_NOMBRE, Qt.UserRole)
             if e is not None and e.estado == "caido":
