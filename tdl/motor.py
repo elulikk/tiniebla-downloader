@@ -40,7 +40,7 @@ class Descarga:
     url: str
     carpeta: str
     nombre: str = ""
-    tipo: str = "http"                 # «http» o «video»
+    tipo: str = "http"                 # «http», «video» o «torrent»
     paquete: str = ""
     estado: str = COLA
     detalle: str = ""                  # texto chico debajo del estado (error, «Extraída», …)
@@ -157,7 +157,10 @@ class Gestor:
         return next((d for d in self.descargas if d.id == id_), None)
 
     def iniciar(self, d: Descarga) -> None:
-        if d.estado in (PAUSADA, ERROR):
+        if d.tipo == "torrent" and d.estado == LISTA:
+            self._torrents().sembrar(d, True)
+            self.marcar_cambio()
+        elif d.estado in (PAUSADA, ERROR):
             d.estado, d.detalle = COLA, ""
             self.marcar_cambio()
 
@@ -166,6 +169,8 @@ class Gestor:
             d.estado = PAUSADA
         elif d.estado == BAJANDO:
             self._detener(d)
+        elif d.tipo == "torrent" and d.opciones.get("sembrar"):
+            self._torrents().sembrar(d, False)
         self.marcar_cambio()
 
     def reintentar(self, d: Descarga) -> None:
@@ -182,6 +187,10 @@ class Gestor:
         with self._candado:
             if d in self.descargas:
                 self.descargas.remove(d)
+        if d.tipo == "torrent":
+            self._torrents().quitar(d, self.ajustes, borrar_archivos)
+            self.marcar_cambio()
+            return
         if d.tipo == "http":
             _borrar(d.ruta_parcial)
         if borrar_archivos and d.nombre:
@@ -190,7 +199,7 @@ class Gestor:
 
     def quitar_terminadas(self) -> int:
         with self._candado:
-            listas = [d for d in self.descargas if d.estado == LISTA]
+            listas = [d for d in self.descargas if d.estado == LISTA and not d.opciones.get("sembrar")]
             for d in listas:
                 self.descargas.remove(d)
         self.marcar_cambio()
@@ -206,6 +215,8 @@ class Gestor:
 
     def aplicar_ajustes(self) -> None:
         self.limitador.kbs = self.ajustes.limite_kbs
+        if self._hay_torrents():
+            self._torrents().aplicar_ajustes(self.ajustes)
 
     def velocidad_total(self) -> float:
         return sum(d.velocidad for d in self.descargas if d.estado == BAJANDO)
@@ -222,7 +233,19 @@ class Gestor:
             if hilo:
                 hilo.join(8)
             d.estado = COLA
+        if self._hay_torrents():
+            self._torrents().cerrar()
         self.guardar()
+
+    # ─── Torrents (libtorrent se carga solo si hace falta) ────────────────────
+
+    def _hay_torrents(self) -> bool:
+        return any(d.tipo == "torrent" for d in self.descargas)
+
+    @staticmethod
+    def _torrents():
+        from tdl import torrents
+        return torrents
 
     # ─── Reloj ────────────────────────────────────────────────────────────────
 
@@ -238,6 +261,9 @@ class Gestor:
                 d.velocidad = 0.0
             self._medicion[d.id] = (ahora, d.bajado)
         self._repartir()
+        if self._hay_torrents():
+            self._torrents().cuidar([d for d in self.descargas if d.tipo == "torrent" and d.estado == LISTA],
+                                    self.ajustes)
         if self._cambios or (any(d.estado == BAJANDO for d in self.descargas)
                              and ahora - self._ultimo_guardado > SEGUNDOS_ENTRE_GUARDADOS):
             try:
@@ -251,13 +277,15 @@ class Gestor:
                 if not hilo.is_alive():
                     del self._hilos[id_]
                     self._parar.pop(id_, None)
-            libres = self.ajustes.simultaneas - len(self._hilos)
+            # Los torrents tienen sus propios lugares: uno sin semillas no traba al resto de la cola
+            libres = {False: self.ajustes.simultaneas, True: self.ajustes.torrents_simultaneos}
             for d in self.descargas:
-                if libres <= 0:
-                    break
-                if d.estado == COLA and d.id not in self._hilos:
+                if d.id in self._hilos:
+                    libres[d.tipo == "torrent"] -= 1
+            for d in self.descargas:
+                if d.estado == COLA and d.id not in self._hilos and libres[d.tipo == "torrent"] > 0:
                     self._arrancar(d)
-                    libres -= 1
+                    libres[d.tipo == "torrent"] -= 1
 
     def _arrancar(self, d: Descarga) -> None:
         parar = threading.Event()
@@ -289,6 +317,8 @@ class Gestor:
             if d.tipo == "video":
                 from tdl import videos
                 videos.bajar(d, self, parar)
+            elif d.tipo == "torrent":
+                self._torrents().bajar(d, self, parar)
             else:
                 self._bajar_http(d, parar)
             if parar.is_set():

@@ -29,14 +29,6 @@ def carpeta_descargas_por_defecto() -> str:
     return os.path.join(os.path.expanduser("~"), "Downloads", "Tiniebla")
 
 
-CALIDADES_VIDEO = {
-    "mejor": "La mejor disponible",
-    "1080": "Hasta 1080p",
-    "720": "Hasta 720p",
-    "audio": "Solo audio (MP3)",
-}
-
-
 @dataclass
 class Ajustes:
     carpeta_descargas: str = ""
@@ -46,7 +38,20 @@ class Ajustes:
     auto_extraer: bool = True
     borrar_tras_extraer: bool = False
     vigilar_portapapeles: bool = True
-    calidad_video: str = "mejor"
+    # Videos (valores en tdl/videos.py)
+    video_modo: str = "video"         # «video» o «audio»
+    video_altura: int = 0             # 0 = la mejor
+    video_codec: str = "auto"
+    audio_codec: str = "auto"
+    video_contenedor: str = "auto"
+    video_convertir: bool = False     # si el sitio no tiene ese códec, convertir con ffmpeg
+    cookies_navegador: str = ""
+    cookies_archivo: str = ""
+    # Torrents
+    torrents_simultaneos: int = 3
+    torrent_subida_kbs: int = 0       # 0 = sin límite
+    torrent_ratio: float = 1.0        # hasta cuánto compartir al terminar; 0 = no sembrar
+    torrent_puerto: int = 6881
     buscar_actualizaciones: bool = True
 
     def __post_init__(self):
@@ -64,6 +69,11 @@ class Ajustes:
                 datos = json.load(f)
         except (OSError, ValueError):
             return cls()
+        viejo = datos.pop("calidad_video", None)       # v0.1.0
+        if viejo == "audio":
+            datos.update(video_modo="audio", audio_codec="mp3")
+        elif viejo in ("1080", "720"):
+            datos["video_altura"] = int(viejo)
         validos = {c.name for c in fields(cls)}
         return cls(**{k: v for k, v in datos.items() if k in validos})
 
