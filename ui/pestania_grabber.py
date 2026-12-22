@@ -8,13 +8,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
 from tdl import favicon, formato, linkgrabber, red, videos
 from tdl.linkgrabber import Enlace
 from ui import iconos, tema
+from ui.columnas import Columnas
 from ui.elegir import DialogoArchivos, DialogoFormato
 from ui.tabla_descargas import NOMBRES_TIPO
 
@@ -63,11 +64,8 @@ class PestaniaGrabber(QWidget):
         self.arbol.setAlternatingRowColors(True)
         self.arbol.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.arbol.itemDoubleClicked.connect(self._doble_clic)
-        cab = self.arbol.header()
-        cab.setSectionResizeMode(C_NOMBRE, QHeaderView.Stretch)
-        for c, ancho in ((C_TIPO, 90), (C_FORMATO, 210), (C_TAMANIO, 80), (C_ESTADO, 230), (C_URL, 200)):
-            cab.setSectionResizeMode(c, QHeaderView.Interactive)
-            cab.resizeSection(c, ancho)
+        self.columnas = Columnas(self.arbol, self.arbol.header(), ajustes, "grabber",
+                                 {C_TIPO: 90, C_FORMATO: 230, C_TAMANIO: 90, C_ESTADO: 260, C_URL: 340}, C_NOMBRE)
 
         self.paquete = QLineEdit()
         self.paquete.setPlaceholderText("Paquete (subcarpeta, opcional)")

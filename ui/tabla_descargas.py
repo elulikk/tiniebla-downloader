@@ -11,7 +11,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
-from tdl import formato, plugins, red, videos
+from tdl import filtros, formato, plugins, red, videos
 from tdl.motor import BAJANDO, EXTRAYENDO, LISTA, NOMBRES_ESTADO, Gestor
 from ui import iconos, tema
 
@@ -50,23 +50,29 @@ class ModeloDescargas(QAbstractTableModel):
         self.gestor = gestor
         self.filtro = ""            # "" = todo, o un tipo
         self.etiqueta = ""          # "" = todas
+        self.estado = ""            # "" = todos (ver tdl/filtros.py)
         self._filas = list(gestor.descargas)
 
     def refrescar(self) -> None:
-        actuales = [d for d in self.gestor.descargas if self.filtro in ("", d.tipo)
-                    and (not self.etiqueta or self.etiqueta in d.etiquetas)]
-        antes, ahora = [d.id for d in self._filas], [d.id for d in actuales]
-        if antes == ahora:
-            if self._filas:
-                self.dataChanged.emit(self.index(0, 0), self.index(len(self._filas) - 1, len(COLUMNAS) - 1))
-        elif ahora[:len(antes)] == antes:       # se agregaron al final: no se pierde la selección
-            self.beginInsertRows(QModelIndex(), len(antes), len(ahora) - 1)
-            self._filas = actuales
-            self.endInsertRows()
-        else:
+        actuales = [d for d in self.gestor.descargas if filtros.cumple(d, self.estado, self.filtro, self.etiqueta)]
+        quedan = {d.id for d in actuales}
+        # Se sacan y se ponen filas de a una: así no se pierden la selección ni el desplazamiento
+        for fila in range(len(self._filas) - 1, -1, -1):
+            if self._filas[fila].id not in quedan:
+                self.beginRemoveRows(QModelIndex(), fila, fila)
+                del self._filas[fila]
+                self.endRemoveRows()
+        for fila, d in enumerate(actuales):
+            if fila >= len(self._filas) or self._filas[fila].id != d.id:
+                self.beginInsertRows(QModelIndex(), fila, fila)
+                self._filas.insert(fila, d)
+                self.endInsertRows()
+        if self._filas != actuales:         # cambió el orden: no hay atajo
             self.beginResetModel()
             self._filas = actuales
             self.endResetModel()
+        elif self._filas:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self._filas) - 1, len(COLUMNAS) - 1))
 
     def descarga(self, fila: int):
         return self._filas[fila] if 0 <= fila < len(self._filas) else None
@@ -132,8 +138,13 @@ class ModeloDescargas(QAbstractTableModel):
                 return formato.tiempo((d.tamanio - d.bajado) / d.velocidad)
             return ""
         if col == COL_ESTADO:
+            if d.moviendo == "moviendo":
+                avance = f" {d.avance_mover * 100:.0f}%" if d.avance_mover >= 0 else ""
+                return f"Moviendo…{avance}"
             estado = estado_visible(d)
             texto = "Sembrando" if estado == "sembrando" else NOMBRES_ESTADO.get(estado, estado)
+            if d.moviendo:
+                texto += " (espera para moverse)"
             return f"{texto} · {d.detalle}" if d.detalle else texto
         if col == COL_ETIQUETAS:
             return ", ".join(d.etiquetas)
@@ -153,7 +164,7 @@ class DelegadoTipo(QStyledItemDelegate):
             painter.fillRect(opcion.rect, QColor(tema.SELECCION))
         r = opcion.rect
         painter.fillRect(QRect(r.left(), r.top(), 4, r.height()), color)
-        placa = QRectF(r.left() + 10, r.top() + 4, r.width() - 16, r.height() - 8)
+        placa = QRectF(r.left() + 10, r.top() + 2, r.width() - 16, r.height() - 4)
         fondo = QColor(color)
         fondo.setAlpha(38)
         painter.setPen(Qt.NoPen)
@@ -188,7 +199,7 @@ class DelegadoEtiquetas(QStyledItemDelegate):
         x = opcion.rect.left() + 5
         for texto in indice.data(Qt.UserRole).etiquetas:
             ancho = painter.fontMetrics().horizontalAdvance(texto) + 14
-            placa = QRectF(x, opcion.rect.top() + 6, ancho, opcion.rect.height() - 12)
+            placa = QRectF(x, opcion.rect.top() + 3, ancho, opcion.rect.height() - 6)
             color = color_etiqueta(texto)
             fondo = QColor(color)
             fondo.setAlpha(45)
@@ -208,7 +219,7 @@ class DelegadoProgreso(QStyledItemDelegate):
         painter.save()
         if opcion.state & QStyle.State_Selected:
             painter.fillRect(opcion.rect, QColor(tema.SELECCION))
-        caja = opcion.rect.adjusted(6, 7, -6, -7)
+        caja = opcion.rect.adjusted(6, 4, -6, -4)
         painter.setPen(QPen(QColor(tema.BORDE)))
         painter.setBrush(QColor(tema.FONDO))
         painter.drawRect(caja)

@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
-from tdl import formato, torrents, videos
+from tdl import formato, videos
 from ui import tema
 from ui.ribbon import combo
 
@@ -232,12 +232,7 @@ class DialogoPares(QDialog):
         self._refrescar()
 
     def _refrescar(self):
-        pares = torrents.pares(self.d)
-        arriba = self.lista.verticalScrollBar().value()
-        self.lista.clear()
-        for p in pares:
-            self.lista.addTopLevelItem(QTreeWidgetItem([
-                p["ip"], p["cliente"], f"{p['progreso'] * 100:.0f}%",
-                formato.velocidad(p["bajada"]) if p["bajada"] else "", formato.velocidad(p["subida"]) if p["subida"] else ""]))
-        self.lista.verticalScrollBar().setValue(arriba)
-        self.resumen.setText(f"{len(pares)} conectados" if pares else "Sin conexiones en este momento")
+        from ui.panel_detalles import filas_de_pares, llenar      # la misma tabla que el panel de abajo
+        filas = filas_de_pares(self.d)
+        llenar(self.lista, filas)
+        self.resumen.setText(f"{len(filas)} conectados" if filas else "Sin conexiones en este momento")

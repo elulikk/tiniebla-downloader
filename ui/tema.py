@@ -100,7 +100,7 @@ QToolTip {{ background: {TARJETA2}; color: {TEXTO2}; border: 1px solid rgba(0, 2
 QFrame#lineaCabecera {{ background-color: rgba(0, 0, 0, 0.45); border-top: 1px solid rgba(255, 255, 255, 0.08);
                         max-height: 2px; min-height: 2px; }}
 QLabel#logoTexto {{ color: {CIAN_LOGO}; background: transparent; }}
-QTabWidget#ribbon QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 2px 3px;
+QTabWidget#ribbon QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 0px 2px;
     font-size: 8pt; color: {TEXTO2}; background: transparent; }}
 QTabWidget#ribbon QToolButton:hover {{ background-color: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.18); }}
@@ -109,10 +109,10 @@ QTabWidget#ribbon QToolButton:checked {{ background-color: rgba(0, 229, 255, 0.1
     border: 1px solid rgba(0, 229, 255, 0.45); color: #ffffff; }}
 QTabWidget#ribbon QToolButton:disabled {{ color: #5c6370; }}
 QWidget#grupoRibbon {{ border: none; border-right: 1px solid rgba(128, 128, 128, 0.28); background: transparent; }}
-QLabel#rotuloGrupo {{ font-size: 7pt; font-weight: bold; color: #888888; background: transparent; }}
+QLabel#rotuloGrupo {{ font-size: 6.5pt; font-weight: bold; color: #888888; background: transparent; }}
 QLabel#campoRibbon {{ font-size: 8.5pt; color: {APAGADO}; background: transparent; }}
-QTabWidget#ribbon QComboBox, QTabWidget#ribbon QSpinBox, QTabWidget#ribbon QDoubleSpinBox {{ padding: 2px 6px;
-    font-size: 8.5pt; min-height: 18px; }}
+QTabWidget#ribbon QComboBox, QTabWidget#ribbon QSpinBox, QTabWidget#ribbon QDoubleSpinBox {{ padding: 0px 6px;
+    font-size: 8.5pt; min-height: 19px; max-height: 19px; }}
 QTabWidget#ribbon QCheckBox {{ font-size: 8.5pt; }}
 QLabel#rotulo {{ color: #888888; font-size: 8.5pt; background: transparent; }}
 
@@ -137,7 +137,7 @@ QPushButton:disabled {{ background-color: rgba(255, 255, 255, 0.03); color: #666
 
 /* --- Pestañas estilo ribbon --- */
 QTabWidget#ribbon::pane {{ border: none; border-top: 1px solid {BORDE}; background: {TARJETA2}; top: -1px; }}
-QTabWidget#ribbon > QTabBar::tab {{ height: 32px; padding: 0px 18px; font-size: 9.5pt; font-weight: bold;
+QTabWidget#ribbon > QTabBar::tab {{ height: 24px; padding: 0px 16px; font-size: 9pt; font-weight: bold;
     color: {APAGADO}; background-color: transparent; border: 1px solid transparent;
     border-top: 3px solid transparent; margin-right: 3px; border-top-left-radius: 4px; border-top-right-radius: 4px; }}
 QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ color: #ffffff; background-color: rgba(255, 255, 255, 0.08); }}
@@ -147,9 +147,9 @@ QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ color: #ffffff; background-c
 QTableView, QTreeView, QListView {{ background: {TARJETA}; alternate-background-color: #1a1e26; border: 1px solid {BORDE};
     border-radius: 4px; gridline-color: #333; selection-background-color: {SELECCION}; selection-color: #ffffff; }}
 QTableView::item:selected, QTreeView::item:selected {{ background: {SELECCION}; color: #ffffff; }}
-QTableView::item, QTreeView::item {{ padding: 3px; }}
+QTableView::item, QTreeView::item {{ padding: 1px 3px; }}
 QHeaderView::section {{ background: {TARJETA2}; color: {APAGADO}; border: none; border-bottom: 1px solid {BORDE};
-    border-right: 1px solid {BORDE}; padding: 6px; font-weight: bold; font-size: 8.5pt; }}
+    border-right: 1px solid {BORDE}; padding: 4px 6px; font-weight: bold; font-size: 8.5pt; }}
 QTableCornerButton::section {{ background: {TARJETA2}; border: none; }}
 QTextBrowser, QPlainTextEdit, QTextEdit {{ background: {TARJETA}; border: 1px solid {BORDE}; border-radius: 4px; }}
 
@@ -191,5 +191,18 @@ QScrollBar::handle:horizontal:hover {{ background: rgba(0, 229, 255, 0.45); }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 QSplitter::handle {{ background: transparent; }}
+QSplitter::handle:hover {{ background: rgba(0, 229, 255, 0.35); }}
+QTreeWidget#panelFiltros {{ font-size: 9pt; }}
+QTreeWidget#panelFiltros::item {{ padding: 0px 4px; border: none; }}
+QTreeWidget#panelFiltros::item:hover {{ background: rgba(255, 255, 255, 0.07); }}
+QStackedWidget#panelDetalles {{ background: {TARJETA}; border: 1px solid {BORDE}; border-radius: 4px; }}
+QStackedWidget#panelDetalles QScrollArea, QStackedWidget#panelDetalles QScrollArea > QWidget > QWidget {{
+    background: transparent; }}
+QStackedWidget#panelDetalles QLabel {{ background: transparent; font-size: 9pt; }}
+QTabWidget#solapasDetalle::pane {{ border: none; border-top: 1px solid {BORDE}; }}
+QTabWidget#solapasDetalle QTabBar::tab {{ background: transparent; color: {APAGADO}; border: none; padding: 4px 16px;
+    font-size: 9pt; font-weight: bold; border-bottom: 2px solid transparent; }}
+QTabWidget#solapasDetalle QTabBar::tab:selected {{ color: #ffffff; border-bottom: 2px solid {CIAN}; }}
+QTabWidget#solapasDetalle QTreeView {{ border: none; }}
 QLabel#mono {{ font-family: '{mono}'; }}
 """

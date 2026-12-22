@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLab
 
 from ui import iconos, tema
 
-TAMANIO_ICONO = QSize(28, 28)
-ANCHO_BOTON, ALTO_BOTON = 72, 60
+TAMANIO_ICONO = QSize(20, 20)
+ANCHO_BOTON, ALTO_BOTON = 58, 41
+ALTO_RIBBON = 92
 
 
 class Grupo(QWidget):
@@ -25,8 +26,8 @@ class Grupo(QWidget):
         rotulo.setObjectName("rotuloGrupo")
         rotulo.setAlignment(Qt.AlignCenter)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 3, 6, 1)
-        lay.setSpacing(1)
+        lay.setContentsMargins(5, 1, 5, 0)
+        lay.setSpacing(0)
         lay.addLayout(self.fila, 1)
         lay.addWidget(rotulo)
 
@@ -49,9 +50,9 @@ class Grupo(QWidget):
         """Columnas de campos con su rótulo a la izquierda (dos por columna entran en el alto)."""
         caja = QWidget()
         g = QGridLayout(caja)
-        g.setContentsMargins(4, 2, 4, 2)
-        g.setHorizontalSpacing(8)
-        g.setVerticalSpacing(5)
+        g.setContentsMargins(4, 0, 4, 0)
+        g.setHorizontalSpacing(6)
+        g.setVerticalSpacing(2)
         for c, columna in enumerate(columnas):
             for f, (texto, campo) in enumerate(columna):
                 if texto:
@@ -71,14 +72,14 @@ class Ribbon(QTabWidget):
         self.setObjectName("ribbon")
         self.claves: list[str] = []
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.setFixedHeight(128)
+        self.setFixedHeight(ALTO_RIBBON)
         self.currentChanged.connect(self._pintar)
 
     def pestania(self, clave: str, titulo: str, *grupos: Grupo) -> None:
         w = QWidget()
         w.setObjectName("paginaRibbon")
         fila = QHBoxLayout(w)
-        fila.setContentsMargins(6, 2, 6, 2)
+        fila.setContentsMargins(4, 1, 4, 1)
         fila.setSpacing(0)
         for g in grupos:
             fila.addWidget(g)
@@ -99,7 +100,7 @@ class Ribbon(QTabWidget):
             w.style().polish(w)
 
 
-def combo(valores: dict, actual, al_cambiar, ancho: int = 118) -> QComboBox:
+def combo(valores: dict, actual, al_cambiar, ancho: int = 108) -> QComboBox:
     """Un desplegable de {valor: texto} que avisa con el valor."""
     c = QComboBox()
     for valor, texto in valores.items():
