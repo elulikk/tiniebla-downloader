@@ -18,6 +18,13 @@ CARPETA_ASSETS = os.path.join(RAIZ_PROYECTO, "assets")
 ICONO = os.path.join(CARPETA_ASSETS, "icono.ico")
 
 
+def sumar_herramientas(raiz: str = RAIZ_PROYECTO) -> None:
+    """La copia instalada trae ffmpeg, ffprobe y qjs en `herramientas`, al lado del código: van primeros en el PATH."""
+    carpeta = os.path.join(os.path.dirname(os.path.abspath(raiz)), "herramientas")
+    if os.path.isdir(carpeta):
+        os.environ["PATH"] = carpeta + os.pathsep + os.environ.get("PATH", "")
+
+
 def carpeta_datos() -> str:
     base = os.environ.get("TDL_DATA_DIR") or os.path.join(
         os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NOMBRE)
