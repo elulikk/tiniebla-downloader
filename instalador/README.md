@@ -15,7 +15,8 @@ Deja `instalador/_salida/TinieblaDownloader-Setup-<versión>.exe`. Necesita Git 
   `python instalador/armar.py --fijar`.
 
 Queda instalado en `%LOCALAPPDATA%\Programs\Tiniebla Downloader` (`app\`, `python\`, `herramientas\`,
-`Desinstalar.exe`), sin administrador.
+`Desinstalar.exe`), sin administrador. Reinstalar encima reemplaza esas tres carpetas enteras y desinstalar las
+borra enteras (con lo que hayan sumado las actualizaciones), además de `.actualizacion_app`.
 
 Para probar sin tocar el escritorio ni el registro: `Setup.exe /PRUEBA=C:\carpeta` (con `/S`, callado), y el
 desinstalador con el mismo `/PRUEBA=`.

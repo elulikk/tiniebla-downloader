@@ -22,7 +22,8 @@ ManifestDPIAware true
 !define TEXTO EEEEEE
 !define APAGADO 8892A0
 !define NOMBRE "Tiniebla Downloader"
-!define DESINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NOMBRE}"
+; Sin espacio: el actualizador de la app busca esta clave para anotar la versión nueva
+!define DESINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\TinieblaDownloader"
 
 Name "${NOMBRE}"
 OutFile "${SALIDA}"
@@ -268,6 +269,12 @@ FunctionEnd
   RMDir /r "$INSTDIR\herramientas.${sufijo}"
 !macroend
 
+; Lo que puede dejar una actualización cortada (la foto de la anterior). No debe sobrevivir a una instalación nueva.
+!macro LimpiarActualizacion
+  RMDir /r "$INSTDIR\.actualizacion_app"
+  Delete "$INSTDIR\.actualizacion_app.candado"
+!macroend
+
 ; En «Aplicaciones instaladas»; con /PRUEBA, a un .ini para no tocar el registro
 !macro Ficha tipo nombre valor
   ${If} $Prueba == ""
@@ -279,7 +286,15 @@ FunctionEnd
 
 Section "${NOMBRE}"
   ; Si hay carpetas con esos nombres y no son nuestras, no se toca nada
-  ${IfNot} ${FileExists} "$INSTDIR\app\tdl\config.py"
+  StrCpy $0 ""
+  ${If} ${FileExists} "$INSTDIR\app\tdl\config.py"
+    StrCpy $0 "nuestra"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\Desinstalar.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\python\pythonw.exe"
+    StrCpy $0 "nuestra" ; aunque una actualización cortada haya dejado app\ a medias
+  ${EndIf}
+  ${If} $0 == ""
     ${If} ${FileExists} "$INSTDIR\app\*.*"
     ${OrIf} ${FileExists} "$INSTDIR\python\*.*"
     ${OrIf} ${FileExists} "$INSTDIR\herramientas\*.*"
@@ -324,6 +339,7 @@ Section "${NOMBRE}"
   !insertmacro Poner "herramientas"
   SetDetailsPrint none
   !insertmacro Limpiar "anterior"
+  !insertmacro LimpiarActualizacion
 
   ; 3) Desinstalador, accesos directos y ficha en «Aplicaciones instaladas».
   SetOutPath "$INSTDIR"
@@ -422,6 +438,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\python"
   RMDir /r "$INSTDIR\herramientas"
+  !insertmacro LimpiarActualizacion
   Delete "$INSTDIR\Desinstalar.exe"
   RMDir "$INSTDIR" ; si hay otras cosas, la carpeta queda
 
