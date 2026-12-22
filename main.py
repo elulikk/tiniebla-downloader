@@ -1,0 +1,40 @@
+"""
+Tiniebla Downloader — Tiniebla Studio
+Abrir: pythonw main.py   (o el acceso directo del escritorio)
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from tdl import actualizador  # noqa: E402
+
+
+def main() -> int:
+    actualizador.esperar_a_la_anterior(sys.argv)
+    if sys.platform == "win32":
+        import ctypes
+        # Para que Windows muestre nuestro ícono en la barra de tareas y no el de Python
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("TinieblaStudio.TinieblaDownloader")
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication
+
+    from tdl.config import APP_NOMBRE, ESTUDIO, ICONO, Ajustes
+    from ui import bordes, tema
+    from ui.ventana import Ventana
+
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NOMBRE)
+    app.setOrganizationName(ESTUDIO)
+    app.setWindowIcon(QIcon(ICONO))
+    app.setStyle("Fusion")
+    app.setPalette(tema.paleta())
+    app.setStyleSheet(tema.hoja_de_estilos())
+    bordes.instalar(app)
+    ventana = Ventana(Ajustes.cargar())
+    ventana.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
