@@ -24,6 +24,21 @@ class Version:
 
 VERSIONES: tuple[Version, ...] = (
     Version(
+        numero="0.3.0",
+        fecha="22 de diciembre de 2026",
+        titulo="A tu orden",
+        resumen="Prioridades, etiquetas, vista previa y la app sigue bajando desde la bandeja del sistema.",
+        cambios=(
+            ("nuevo", "Pestaña «Organizar»: prioridad alta, normal o baja, y límite de velocidad propio por descarga."),
+            ("nuevo", "Bajar en orden, de principio a fin, en archivos y torrents."),
+            ("nuevo", "Vista previa de videos, audios e imágenes, también a medio bajar."),
+            ("nuevo", "Etiquetas con color, y filtro por etiqueta."),
+            ("nuevo", "Cada descarga muestra el ícono de su web, pedido solo al propio sitio."),
+            ("nuevo", "Al cerrar la ventana sigue en la bandeja, con menú para pausar, limitar la velocidad y salir. "
+                      "También puede abrirse directo ahí (en Ajustes)."),
+        ),
+    ),
+    Version(
         numero="0.2.0",
         fecha="21 de diciembre de 2026",
         titulo="Códecs, torrents y ribbon",

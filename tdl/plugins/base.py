@@ -74,5 +74,5 @@ class Plugin:
 
     def bajar(self, d, gestor, parar: threading.Event) -> None:
         """Solo si `propio`. Escribe en d.ruta_parcial, actualiza d.bajado y d.tamanio, respeta `parar` y
-        gestor.limitador, y retoma si d.ruta_parcial ya existe. El motor renombra al terminar."""
+        gestor.frenar(d, bytes), y retoma si d.ruta_parcial ya existe. El motor renombra al terminar."""
         raise NotImplementedError

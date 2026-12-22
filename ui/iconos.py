@@ -35,6 +35,13 @@ _TRAZOS = {
                '16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/>',
     "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500v.5"/>',
     "actualizar": '<path d="M12 3v11M7 10l5 5 5-5M4 20h16"/>',
+    "alta": '<path d="M6 13l6-6 6 6M6 19l6-6 6 6"/>',
+    "normal": '<path d="M5 9h14M5 15h14"/>',
+    "baja": '<path d="M6 5l6 6 6-6M6 11l6 6 6-6"/>',
+    "limite": '<path d="M4 17a8.5 8.5 0 1 1 16 0M12 15l4-6"/><circle cx="12" cy="15.500" r="1.500"/>',
+    "secuencial": '<path d="M4 7h4v4H4zM10 7h4v4h-4zM16 7h4v4h-4zM4 17h15M16 14l3 3-3 3"/>',
+    "etiqueta": '<path d="M3 11V4h7l10.500 10.500-7 7z"/><circle cx="7.500" cy="8" r="1"/>',
+    "ver": '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10 8v5l4-2.500zM8 21h8"/>',
     "plugin": '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/>',
 }
 

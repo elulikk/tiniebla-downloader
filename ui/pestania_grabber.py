@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLab
                                QPlainTextEdit, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
-from tdl import formato, linkgrabber, red, videos
+from tdl import favicon, formato, linkgrabber, red, videos
 from tdl.linkgrabber import Enlace
 from ui import iconos, tema
 from ui.elegir import DialogoArchivos, DialogoFormato
@@ -30,8 +30,10 @@ class PestaniaGrabber(QWidget):
     pedido = Signal(object, str, bool)   # [Enlace], paquete, empezar ya
     cantidad_cambio = Signal(int)
 
-    def __init__(self, ajustes, parent=None):
+    def __init__(self, ajustes, favicones, parent=None):
         super().__init__(parent)
+        self.favicones = favicones
+        favicones.llego.connect(self._llego_favicon)
         self.ajustes = ajustes
         self._vistos: set[str] = set()
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="tdl-grabber")
@@ -149,6 +151,7 @@ class PestaniaGrabber(QWidget):
         item.setIcon(C_TIPO, QIcon(iconos.pixmap({"http": "archivo"}.get(e.tipo, e.tipo), color, 16)))
         item.setForeground(C_TIPO, QBrush(QColor(color)))
         item.setData(C_NOMBRE, Qt.UserRole, e)
+        self._poner_favicon(item, e)
         item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
         item.setCheckState(C_NOMBRE, Qt.Checked if e.estado == "ok" else Qt.Unchecked)
         item.setToolTip(C_NOMBRE, red.ocultar_clave(e.url))
@@ -156,6 +159,17 @@ class PestaniaGrabber(QWidget):
         for c in (C_TAMANIO, C_FORMATO, C_URL):
             item.setForeground(c, QBrush(QColor(tema.APAGADO)))
         return item
+
+    def _poner_favicon(self, item, e: Enlace):
+        icono = self.favicones.de(e.url)
+        if icono:
+            item.setIcon(C_NOMBRE, QIcon(icono))
+
+    def _llego_favicon(self, servidor: str):
+        for it in self._items():
+            e = it.data(C_NOMBRE, Qt.UserRole)
+            if e is not None and favicon.sitio(e.url) == servidor:
+                self._poner_favicon(it, e)
 
     # ─── Formato de cada video y archivos de cada torrent ─────────────────────
 

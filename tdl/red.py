@@ -315,4 +315,4 @@ class Limitador:
             self._disponible -= cantidad
             espera = -self._disponible / ritmo if self._disponible < 0 else 0.0
         if espera > 0:
-            time.sleep(min(espera, 2.0))
+            time.sleep(min(espera, 10.0))

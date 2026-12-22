@@ -210,7 +210,7 @@ class Ftp(Plugin):
                         return
                     f.write(bloque)
                     d.bajado += len(bloque)
-                    gestor.limitador.consumir(len(bloque))
+                    gestor.frenar(d, len(bloque))
                 if isinstance(datos, ssl.SSLSocket):
                     datos.unwrap()
             ftp.voidresp()

@@ -177,9 +177,14 @@ class DialogoAjustes(QDialog):
         self.portapapeles.setChecked(ajustes.vigilar_portapapeles)
         self.actualizaciones = QCheckBox("Buscar versiones nuevas sola (cada 3 horas)")
         self.actualizaciones.setChecked(ajustes.buscar_actualizaciones)
+        self.a_bandeja = QCheckBox("Al cerrar la ventana, seguir bajando en la bandeja del sistema")
+        self.a_bandeja.setChecked(ajustes.cerrar_a_bandeja)
+        self.en_bandeja = QCheckBox("Abrir directo en la bandeja, sin mostrar la ventana")
+        self.en_bandeja.setChecked(ajustes.abrir_en_bandeja)
         otros = QGroupBox("Varios")
         lo = QVBoxLayout(otros)
-        for w in (self.extraer, self.borrar, self.portapapeles, self.actualizaciones):
+        for w in (self.extraer, self.borrar, self.portapapeles, self.a_bandeja, self.en_bandeja,
+                  self.actualizaciones):
             lo.addWidget(w)
         if not extractor.ruta_7z():
             aviso = QLabel("Sin 7-Zip instalado no se pueden extraer los .rar (los .zip, .tar y .7z sí).")
@@ -220,6 +225,8 @@ class DialogoAjustes(QDialog):
         a.auto_extraer = self.extraer.isChecked()
         a.borrar_tras_extraer = self.borrar.isChecked()
         a.vigilar_portapapeles = self.portapapeles.isChecked()
+        a.cerrar_a_bandeja = self.a_bandeja.isChecked()
+        a.abrir_en_bandeja = self.en_bandeja.isChecked()
         a.buscar_actualizaciones = self.actualizaciones.isChecked()
         a.guardar()
         self.accept()

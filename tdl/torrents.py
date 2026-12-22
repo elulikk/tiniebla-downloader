@@ -144,12 +144,47 @@ def _poner(d, ajustes: Ajustes, arrancar: bool = True, solo_subir: bool = False)
             if any(otro == h for i, otro in _manejadores.items() if i != d.id):
                 raise RuntimeError("Ese torrent ya está en la lista.")
             _manejadores[d.id] = h
+        aplicar(d)
         if arrancar:
             h.clear_error()
             modo = lt.torrent_flags.upload_mode
             (h.set_flags if solo_subir else h.unset_flags)(modo)
             h.resume()
         return h
+
+
+def aplicar(d) -> None:
+    """El límite propio y el orden de bajada, en un torrent que ya está en la sesión."""
+    import libtorrent as lt
+    h = _manejadores.get(d.id)
+    if h is None or not h.is_valid():
+        return
+    h.set_download_limit(d.limite_kbs * 1024)
+    modo = lt.torrent_flags.sequential_download
+    (h.set_flags if d.secuencial else h.unset_flags)(modo)
+    if d.secuencial and h.status().has_metadata:
+        # Muchos videos guardan el índice al final: se adelanta ese tramo (1 %, entre 2 y 16 MB)
+        info = h.torrent_file()
+        fs = info.files()
+        for i, prioridad in enumerate(h.get_file_priorities()):
+            if prioridad and fs.file_size(i):
+                fin = fs.file_offset(i) + fs.file_size(i) - 1
+                tramo = min(max(fs.file_size(i) // 100, 2 * 1024 * 1024), 16 * 1024 * 1024, fs.file_size(i))
+                for pieza in range((fin - tramo + 1) // info.piece_length(), fin // info.piece_length() + 1):
+                    h.piece_priority(pieza, 7)
+
+
+def archivos(d) -> list[tuple[str, int, int]]:
+    """(ruta en disco, tamaño, bajado) de lo elegido, del más grande al más chico."""
+    import libtorrent as lt
+    h = _manejadores.get(d.id)
+    if h is None or not h.is_valid() or not h.status().has_metadata:
+        return []
+    fs = h.torrent_file().files()
+    hechos, prioridades = h.file_progress(), h.get_file_priorities()
+    return sorted(((os.path.join(d.carpeta, fs.file_path(i)), fs.file_size(i), hechos[i])
+                   for i in range(fs.num_files())
+                   if prioridades[i] and not fs.file_flags(i) & lt.file_storage.flag_pad_file), key=lambda a: -a[1])
 
 
 def _anotar(d, st) -> None:
@@ -196,7 +231,7 @@ def bajar(d, gestor, parar: threading.Event) -> None:
     h = _poner(d, gestor.ajustes)
     if completo:        # «De cero» sobre uno terminado: se revisa el disco y se baja solo lo que falte
         h.force_recheck()
-    guardado = time.monotonic()
+    guardado, ordenado = time.monotonic(), False
     verificando = (lt.torrent_status.checking_files, lt.torrent_status.checking_resume_data)
     while not parar.is_set():
         st = h.status()
@@ -206,6 +241,9 @@ def bajar(d, gestor, parar: threading.Event) -> None:
             # libtorrent deja de escribir sin dar error (disco lleno, sin permiso): si no se mira, queda colgado
             raise RuntimeError("No se pudo escribir en el disco: fijate si está lleno o si falta permiso.")
         if st.has_metadata:
+            if not ordenado:        # un magnet recién ahora sabe qué archivos tiene
+                aplicar(d)
+                ordenado = True
             d.nombre = re.split(r"[\\/]", h.torrent_file().files().file_path(0))[0] or st.name
             d.tamanio, d.bajado = st.total_wanted, st.total_wanted_done
         _anotar(d, st)

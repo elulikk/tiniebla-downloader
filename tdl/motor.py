@@ -31,6 +31,7 @@ from tdl.plugins.base import EsperarServidor
 
 COLA, BAJANDO, PAUSADA, LISTA, ERROR, EXTRAYENDO = "cola", "bajando", "pausada", "lista", "error", "extrayendo"
 ESPERA = "espera"
+PRIORIDADES = {2: "Alta", 1: "Normal", 0: "Baja"}
 NOMBRES_ESTADO = {COLA: "En cola", BAJANDO: "Bajando", PAUSADA: "Pausada", LISTA: "Terminada",
                   ERROR: "Error", EXTRAYENDO: "Extrayendo", ESPERA: "Esperando"}
 ACTIVOS = (BAJANDO, EXTRAYENDO)
@@ -67,15 +68,20 @@ class Descarga:
     firma: dict = field(default_factory=dict)       # ETag / Last-Modified, para no reanudar sobre otro archivo
     espera_hasta: float = 0.0          # en «espera»: cuándo vuelve a la cola
     motivo_espera: str = ""
+    prioridad: int = 1                 # ver PRIORIDADES: las altas salen primero de la cola
+    limite_kbs: int = 0                # límite propio, además del general; 0 = sin límite
+    secuencial: bool = False           # de principio a fin, para ir viendo lo que baja
+    etiquetas: list = field(default_factory=list)
     agregada: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     # Solo en memoria
     velocidad: float = field(default=0.0, compare=False)
     progreso_extraccion: float = field(default=0.0, compare=False)
+    parcial: str = field(default="", compare=False)     # el archivo a medio bajar de un video
 
     PERSISTENTES = ("url", "carpeta", "nombre", "tipo", "paquete", "estado", "detalle", "tamanio", "bajado",
                     "segmentos", "acepta_rangos", "extraida_en", "plugin", "opciones", "agregada", "id",
-                    "firma", "espera_hasta", "motivo_espera")
+                    "firma", "espera_hasta", "motivo_espera", "prioridad", "limite_kbs", "secuencial", "etiquetas")
 
     @property
     def ruta(self) -> str:
@@ -141,6 +147,7 @@ class Gestor:
         self.ajustes = ajustes
         self.descargas: list[Descarga] = []
         self.limitador = red.Limitador(ajustes.limite_kbs)
+        self._limites: dict[str, red.Limitador] = {}     # los límites propios de cada descarga
         self._hilos: dict[str, threading.Thread] = {}
         self._parar: dict[str, threading.Event] = {}
         self._candado = threading.RLock()
@@ -231,6 +238,28 @@ class Gestor:
             d.segmentos, d.bajado, d.firma = [], 0, {}
         d.estado, d.detalle = COLA, ""
         self.marcar_cambio()
+
+    def cambiar(self, d: Descarga, **campos) -> None:
+        """Cambia prioridad, limite_kbs, secuencial o etiquetas, también con la descarga en marcha."""
+        antes = (d.limite_kbs, d.secuencial)
+        for campo, valor in campos.items():
+            setattr(d, campo, valor)
+        cambio = (d.limite_kbs, d.secuencial) != antes
+        if d.tipo == "torrent" and cambio:
+            self._torrents().aplicar(d)
+        elif d.estado == BAJANDO and (d.secuencial != antes[1] or d.tipo == "video" and cambio):
+            self._detener(d, esperar=True)      # esto se decide al arrancar: retoma donde estaba
+            if d.estado == PAUSADA:
+                d.estado = COLA
+        self.marcar_cambio()
+
+    def frenar(self, d: Descarga, cantidad: int) -> None:
+        """Lo llama quien baja, por cada bloque: aplica el límite general y el propio."""
+        self.limitador.consumir(cantidad)
+        if d.limite_kbs:
+            propio = self._limites.setdefault(d.id, red.Limitador())
+            propio.kbs = d.limite_kbs
+            propio.consumir(cantidad)
 
     def quitar(self, d: Descarga, borrar_archivos: bool = False) -> None:
         self._detener(d, esperar=True)
@@ -346,7 +375,7 @@ class Gestor:
             for d in self.descargas:
                 if d.id in self._hilos:
                     libres[d.tipo == "torrent"] -= 1
-            for d in self.descargas:
+            for d in sorted(self.descargas, key=lambda d: -d.prioridad):     # a igual prioridad, el orden de la lista
                 if d.estado == COLA and d.id not in self._hilos and libres[d.tipo == "torrent"] > 0:
                     self._arrancar(d)
                     libres[d.tipo == "torrent"] -= 1
@@ -447,7 +476,7 @@ class Gestor:
                 while os.path.exists(os.path.join(d.carpeta, final)):
                     final = f"{base} ({n}){ext}"
                     n += 1
-            os.replace(parcial, os.path.join(d.carpeta, final))
+            _renombrar(parcial, os.path.join(d.carpeta, final))
             d.nombre = final
         d.bajado = d.tamanio = os.path.getsize(d.ruta)
 
@@ -529,7 +558,7 @@ class Gestor:
             d.bajado = en_disco if d.acepta_rangos else 0
         _comprobar_espacio(d.carpeta, tamanio - en_disco)
         if d.acepta_rangos and not d.segmentos and not en_disco:
-            n = max(1, min(self._conexiones(origen), tamanio // MINIMO_POR_SEGMENTO))
+            n = max(1, min(self._conexiones(d, origen), tamanio // MINIMO_POR_SEGMENTO))
             paso = tamanio // n
             segmentos = [[i * paso, (tamanio - 1) if i == n - 1 else (i + 1) * paso - 1, 0] for i in range(n)]
             with open(d.ruta_parcial, "wb") as f:
@@ -541,8 +570,10 @@ class Gestor:
         self.marcar_cambio()
         return aviso
 
-    def _conexiones(self, origen: _Origen) -> int:
+    def _conexiones(self, d: Descarga, origen: _Origen) -> int:
         n = max(1, self.ajustes.segmentos)
+        if d.secuencial:
+            return 1
         return min(n, origen.max_conexiones) if origen.max_conexiones > 0 else n
 
     # ─── Reintentos ───────────────────────────────────────────────────────────
@@ -580,7 +611,7 @@ class Gestor:
         """Varias conexiones que se reparten los segmentos. Si el servidor rechaza alguna, esa se retira y
         las que quedan hacen su parte: se puede terminar con una sola."""
         pendientes = deque(seg for seg in d.segmentos if seg[0] + seg[2] <= seg[1])
-        vivos = [min(self._conexiones(origen), len(pendientes))]
+        vivos = [min(self._conexiones(d, origen), len(pendientes))]
         candado = threading.Lock()
         errores: list[Exception] = []
         frenar = threading.Event()   # si un segmento falla del todo, frena a los demás
@@ -645,7 +676,7 @@ class Gestor:
                             seg[2] += len(bloque)
                             if not recibido:
                                 recibido, d.detalle = True, aviso
-                            self.limitador.consumir(len(bloque))
+                            self.frenar(d, len(bloque))
                             if seg[0] + seg[2] > hasta:
                                 break
                     if seg[0] + seg[2] <= hasta:
@@ -757,7 +788,7 @@ class Gestor:
                             d.bajado += len(bloque)
                             if d.bajado > maximo:       # solo cuenta como avance pasar lo ya alcanzado
                                 maximo, intento, renovado, d.detalle = d.bajado, 0, False, aviso
-                            self.limitador.consumir(len(bloque))
+                            self.frenar(d, len(bloque))
                 if d.tamanio and d.bajado < d.tamanio:
                     raise requests.exceptions.ChunkedEncodingError("la respuesta llegó incompleta")
                 return
@@ -802,6 +833,18 @@ def _borrar(ruta: str) -> None:
             pass
     elif ruta and os.path.isdir(ruta):
         shutil.rmtree(ruta, ignore_errors=True)
+
+
+def _renombrar(origen: str, destino: str) -> None:
+    """Con paciencia: el antivirus o la vista previa pueden tener el archivo abierto un momento."""
+    for intento in range(20):
+        try:
+            os.replace(origen, destino)
+            return
+        except PermissionError:
+            if intento == 19:
+                raise
+            time.sleep(0.25)
 
 
 def _dormir(segundos: float, parar: threading.Event, frenar: threading.Event) -> None:

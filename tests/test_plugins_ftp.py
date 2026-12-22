@@ -8,7 +8,6 @@ import types
 
 import pytest
 
-from tdl import red
 from tdl.motor import Descarga
 from tdl.plugins.base import LinkCaido
 from tdl.plugins.ftp import Ftp, interpretar_listado
@@ -119,7 +118,7 @@ def ftp():
 
 
 def gestor():
-    return types.SimpleNamespace(limitador=red.Limitador(0))
+    return types.SimpleNamespace(frenar=lambda _d, _n: None)
 
 
 @pytest.mark.parametrize("sin_mlsd", [False, True])
@@ -181,8 +180,7 @@ def test_parar_deja_el_parcial(ftp, tmp_path):
     base, _ = ftp
     parar = threading.Event()
     d = Descarga(url=base + "/pub/grande.bin", carpeta=str(tmp_path))
-    limitador = types.SimpleNamespace(consumir=lambda n: parar.set())
-    Ftp().bajar(d, types.SimpleNamespace(limitador=limitador), parar)
+    Ftp().bajar(d, types.SimpleNamespace(frenar=lambda _d, _n: parar.set()), parar)
     assert d.nombre == "grande.bin" and 0 < os.path.getsize(d.ruta_parcial) < len(GRANDE)
 
 

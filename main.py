@@ -32,7 +32,10 @@ def main() -> int:
     app.setStyleSheet(tema.hoja_de_estilos())
     bordes.instalar(app)
     ventana = Ventana(Ajustes.cargar())
-    ventana.show()
+    app.setQuitOnLastWindowClosed(False)            # con la ventana escondida, sigue en la bandeja
+    app.commitDataRequest.connect(lambda _s: ventana.cerrar_de_verdad())    # Windows se apaga
+    if not (ventana.ajustes.abrir_en_bandeja and ventana.bandeja.isVisible()):
+        ventana.show()
     return app.exec()
 
 

@@ -253,6 +253,7 @@ def bajar(d, gestor, parar: threading.Event) -> None:
         pedidos = (p.get("info_dict") or {}).get("requested_formats") or []
         estimado = sum(int(f.get("filesize") or f.get("filesize_approx") or 0) for f in pedidos)
         d.tamanio = max(previo["sumado"] + total, estimado)
+        d.parcial = p.get("tmpfilename") or ""
         d.detalle = "Uniendo…" if p.get("status") == "finished" else ""
 
     opciones = {
@@ -265,8 +266,9 @@ def bajar(d, gestor, parar: threading.Event) -> None:
         opciones["merge_output_format"] = cont if cont == "mkv" else f"{cont}/mkv"
         if cont != "webm":
             opciones["postprocessors"] = [{"key": "FFmpegVideoRemuxer", "preferedformat": cont}]
-    if ajustes.limite_kbs > 0:
-        opciones["ratelimit"] = ajustes.limite_kbs * 1024
+    limites = [k for k in (ajustes.limite_kbs, d.limite_kbs) if k > 0]
+    if limites:
+        opciones["ratelimit"] = min(limites) * 1024
     try:
         with yt_dlp.YoutubeDL(opciones) as ydl:
             info = ydl.extract_info(d.url, download=True)

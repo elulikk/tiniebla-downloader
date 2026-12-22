@@ -150,7 +150,7 @@ def test_ftp(url, tmp_path):
     enlaces = Ftp().revisar(url, None)
     elegido = next(e for e in enlaces if 1000 < e.tamanio < 100_000)
     d = Descarga(url=elegido.url, carpeta=str(tmp_path))
-    gestor = types.SimpleNamespace(limitador=red.Limitador(0))
+    gestor = types.SimpleNamespace(frenar=lambda _d, _n: None)
     Ftp().bajar(d, gestor, threading.Event())
     with open(d.ruta_parcial, "rb") as f:
         entero = f.read()

@@ -9,7 +9,7 @@ import os
 from dataclasses import asdict, dataclass, fields
 
 APP_NOMBRE = "Tiniebla Downloader"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 ESTUDIO = "Tiniebla Studio"
 UBICACION = "San Martín de los Andes, Argentina"
 
@@ -54,6 +54,9 @@ class Ajustes:
     torrent_siembra_min: int = 0      # cortar después de tantos minutos; 0 = sin límite
     torrent_inactivo_min: int = 0     # cortar si nadie pide nada por tantos minutos; 0 = sin límite
     torrent_puerto: int = 6881
+    cerrar_a_bandeja: bool = True     # la X esconde la ventana y las descargas siguen
+    abrir_en_bandeja: bool = False
+    aviso_bandeja: bool = False       # ya se explicó que sigue en la bandeja
     buscar_actualizaciones: bool = True
 
     def __post_init__(self):

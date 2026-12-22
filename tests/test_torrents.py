@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 lt = pytest.importorskip("libtorrent")
-from tdl import linkgrabber, torrents  # noqa: E402
+from tdl import linkgrabber, torrents, vista_previa  # noqa: E402
 from tdl.config import Ajustes  # noqa: E402
 from tdl.motor import Gestor  # noqa: E402
 
@@ -128,3 +128,26 @@ def test_magnet():
     assert links == [f"magnet:?xt=urn:btih:{h}&dn=Un+Nombre&xl=123"]
     e = linkgrabber.revisar(links[0])[0]
     assert (e.nombre, e.tamanio, e.tipo) == ("Un Nombre", 123, "torrent")
+
+
+def test_en_orden_limite_y_vista_previa(semilla, tmp_path):
+    archivo, _contenido, ses, h = semilla
+    h.set_upload_limit(1_500_000)
+    e = linkgrabber.revisar(archivo)[0]
+    g = Gestor(Ajustes(carpeta_descargas=str(tmp_path / "b"), torrent_puerto=0, torrent_ratio=0))
+    d = g.agregar(e.url, e.nombre, "torrent", opciones={"torrent": e.extra["torrent"]})
+    d.secuencial = True
+    _hasta(g, lambda: d.bajado > 0, ses.listen_port(), d)
+    propio = torrents._manejadores[d.id]
+    assert propio.flags() & lt.torrent_flags.sequential_download
+    info = propio.torrent_file()
+    assert propio.piece_priority(info.num_pieces() - 1) == 7
+    g.cambiar(d, limite_kbs=700, secuencial=False)
+    assert propio.download_limit() == 700 * 1024
+    assert not propio.flags() & lt.torrent_flags.sequential_download
+    g.cambiar(d, limite_kbs=0)
+    _hasta(g, lambda: d.estado in ("lista", "error"), ses.listen_port(), d)
+    assert [os.path.basename(r) for r, _t, _b in torrents.archivos(d)] == ["uno.bin", "dos.bin"]
+    with pytest.raises(RuntimeError):       # no hay nada que se pueda mirar
+        vista_previa.preparar(d)
+    g.cerrar()

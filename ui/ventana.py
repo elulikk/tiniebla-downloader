@@ -10,23 +10,25 @@ import os
 from PySide6.QtCore import QModelIndex, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout,
-                               QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSpinBox,
-                               QStackedWidget, QSystemTrayIcon, QTableView, QVBoxLayout, QWidget)
+                               QHeaderView, QInputDialog, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSpinBox,
+                               QStackedWidget, QSystemTrayIcon, QTableView, QToolButton, QVBoxLayout, QWidget)
 
-from tdl import formato, videos
+from tdl import formato, videos, vista_previa
 from tdl.config import APP_NOMBRE, APP_VERSION, CARPETA_ASSETS, ESTUDIO, ICONO, Ajustes
-from tdl.motor import BAJANDO, COLA, ERROR, ESPERA, LISTA, PAUSADA, Gestor
+from tdl.motor import BAJANDO, COLA, ERROR, ESPERA, LISTA, PAUSADA, PRIORIDADES, Gestor
 from ui import tema
 from ui.bordes import Bordes
 from ui.dialogo_actualizar import DialogoActualizar, Vigia, reiniciar_app
 from ui.dialogos import DialogoAcerca, DialogoAjustes, DialogoPlugins, pestania_novedades
-from ui.elegir import DialogoFormato, DialogoPares
+from ui.elegir import DialogoEtiquetas, DialogoFormato, DialogoPares
+from ui.favicones import Favicones
 from ui.pestania_grabber import PestaniaGrabber
 from ui.ribbon import Grupo, Ribbon, combo
-from ui.tabla_descargas import (COL_NOMBRE, COL_PROGRESO, COL_TIPO, COLUMNAS, DelegadoProgreso, DelegadoTipo,
+from ui.tabla_descargas import (COL_ETIQUETAS, COL_NOMBRE, COL_PROGRESO, COL_TIPO, COLUMNAS, DelegadoEtiquetas, DelegadoProgreso, DelegadoTipo,
                                 ModeloDescargas)
 
 MS_RELOJ = 500
+LIMITES_KBS = (0, 100, 250, 500, 1024, 2048, 5120, 10240)
 
 
 class Ventana(QMainWindow):
@@ -48,7 +50,8 @@ class Ventana(QMainWindow):
         lay = QVBoxLayout(central)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.grabber = PestaniaGrabber(ajustes)
+        self.favicones = Favicones(self)
+        self.grabber = PestaniaGrabber(ajustes, self.favicones)
         self.grabber.pedido.connect(self._agregar_enlaces)
         self.grabber.cantidad_cambio.connect(self._rotular_grabber)
         self.contenido = QStackedWidget()
@@ -67,7 +70,12 @@ class Ventana(QMainWindow):
 
         self.bandeja = QSystemTrayIcon(QIcon(ICONO), self)
         self.bandeja.setToolTip(APP_NOMBRE)
-        self.bandeja.activated.connect(lambda _r: (self.showNormal(), self.activateWindow()))
+        self.bandeja.activated.connect(lambda motivo: self.mostrar() if motivo in (
+            QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+        self.menu_bandeja = QMenu(self)
+        self.menu_bandeja.aboutToShow.connect(self._armar_menu_bandeja)
+        self._armar_menu_bandeja()
+        self.bandeja.setContextMenu(self.menu_bandeja)
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.bandeja.show()
 
@@ -158,6 +166,32 @@ class Ventana(QMainWindow):
         orden.boton("Caídos", "caidos", gr.quitar_caidos, tema.ROJO, "Quitar los links caídos")
         orden.boton("Vaciar", "vaciar", gr.vaciar)
         r.pestania("grabber", "LinkGrabber", entrada, bajar, elegir, orden)
+
+        # ── Organizar: lo que se le puede cambiar a cada descarga
+        prioridad = Grupo("Prioridad")
+        self._con_elegidas = [
+            prioridad.boton(PRIORIDADES[n], icono, lambda n=n: self._cambiar(prioridad=n), c, ayuda)
+            for n, icono, c, ayuda in ((2, "alta", tema.VERDE, "Sale primero de la cola"),
+                                       (1, "normal", tema.TEXTO2, "En el orden de la lista"),
+                                       (0, "baja", tema.AMBAR, "Espera a que no quede otra"))]
+        marcha = Grupo("Cómo baja")
+        self.boton_limite = marcha.boton("Límite", "limite", ayuda="Un tope de velocidad solo para las elegidas")
+        self.boton_limite.setPopupMode(QToolButton.InstantPopup)
+        self.menu_limite = QMenu(self.boton_limite)
+        self.menu_limite.aboutToShow.connect(lambda: self._llenar_limites(self.menu_limite))
+        self.boton_limite.setMenu(self.menu_limite)
+        self.boton_secuencial = marcha.boton("En orden", "secuencial", self._secuencial, "#14b8a6",
+                                             "De principio a fin, con una sola conexión: sirve para ir viéndolo")
+        self.boton_secuencial.setCheckable(True)
+        etiquetas = Grupo("Etiquetas")
+        self._con_elegidas += [self.boton_limite,
+                               etiquetas.boton("Etiquetar", "etiqueta", self._etiquetar, "#14b8a6")]
+        self.combo_etiqueta = combo({"": "Todas"}, "", self._filtrar_etiqueta, 130)
+        etiquetas.campos([("Mostrar", self.combo_etiqueta)])
+        previa = Grupo("Ver")
+        self.boton_previa = previa.boton("Vista previa", "ver", self._vista_previa, color["video"],
+                                         "Ver o escuchar lo que ya bajó")
+        r.pestania("organizar", "Organizar", prioridad, marcha, etiquetas, previa)
 
         # ── Video: las preferencias para los próximos videos
         def poner(campo):
@@ -250,10 +284,11 @@ class Ventana(QMainWindow):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(12, 12, 12, 12)
-        self.modelo = ModeloDescargas(self.gestor, self)
+        self.modelo = ModeloDescargas(self.gestor, self.favicones, self)
         self.tabla = QTableView()
         self.tabla.setModel(self.modelo)
         self.tabla.setItemDelegateForColumn(COL_TIPO, DelegadoTipo(self.tabla))
+        self.tabla.setItemDelegateForColumn(COL_ETIQUETAS, DelegadoEtiquetas(self.tabla))
         self.tabla.setItemDelegateForColumn(COL_PROGRESO, DelegadoProgreso(self.tabla))
         self.tabla.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.tabla.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -268,7 +303,7 @@ class Ventana(QMainWindow):
         cab = self.tabla.horizontalHeader()
         cab.setSectionResizeMode(COL_NOMBRE, QHeaderView.Stretch)
         for col, ancho in zip([c for c in range(len(COLUMNAS)) if c != COL_NOMBRE],
-                              (98, 300, 78, 120, 82, 70, 210, 76)):
+                              (98, 270, 74, 110, 80, 66, 180, 110, 70)):
             cab.setSectionResizeMode(col, QHeaderView.Interactive)
             cab.resizeSection(col, ancho)
 
@@ -302,9 +337,10 @@ class Ventana(QMainWindow):
 
     def _tick(self):
         self.gestor.tick()
+        self._refrescar_etiquetas()
         self.modelo.refrescar()
         hay = self.modelo.rowCount() > 0
-        self.vacio.setText("No hay descargas de este tipo." if self.gestor.descargas else self._texto_vacio)
+        self.vacio.setText("Ninguna descarga coincide con el filtro." if self.gestor.descargas else self._texto_vacio)
         self.tabla.setVisible(hay)
         self.vacio.setVisible(not hay)
         cuenta = {e: 0 for e in (BAJANDO, COLA, ESPERA, PAUSADA, LISTA, ERROR)}
@@ -322,6 +358,8 @@ class Ventana(QMainWindow):
                                                                          if cuenta[ERROR] else ""))
         limite = f"{self.ajustes.limite_kbs} KB/s" if self.ajustes.limite_kbs else "sin límite"
         self.estado_der.setText(f"Límite: {limite}   ·   {self.ajustes.carpeta_descargas}")
+        self.bandeja.setToolTip(f"{APP_NOMBRE}\n↓ {formato.velocidad(vel)}{sube} · {cuenta[BAJANDO]} bajando"
+                                if vel > 1 else APP_NOMBRE)
         self.setWindowTitle(f"{APP_NOMBRE} — {formato.velocidad(vel)}" if vel > 1 else f"{APP_NOMBRE} {APP_VERSION}")
         if self._terminadas_pendientes:
             nombres, self._terminadas_pendientes = self._terminadas_pendientes, []
@@ -365,6 +403,17 @@ class Ventana(QMainWindow):
         m = QMenu(self)
         m.addAction("Iniciar", lambda: self._sobre_seleccion(self.gestor.iniciar))
         m.addAction("Pausar", lambda: self._sobre_seleccion(self.gestor.pausar))
+        prioridad = m.addMenu("Prioridad")
+        for n, texto in PRIORIDADES.items():
+            a = prioridad.addAction(texto, lambda n=n: self._cambiar(prioridad=n))
+            a.setCheckable(True)
+            a.setChecked(all(x.prioridad == n for x in elegidas))
+        limite = m.addMenu("Límite de velocidad")
+        self._llenar_limites(limite)
+        m.addAction("Etiquetas…", self._etiquetar)
+        if len(elegidas) == 1 and vista_previa.se_puede(elegidas[0]):
+            m.addAction("Vista previa", self._vista_previa)
+        m.addSeparator()
         m.addAction("Empezar de cero", lambda: self._sobre_seleccion(self.gestor.reintentar))
         m.addSeparator()
         d = elegidas[0]
@@ -442,6 +491,12 @@ class Ventana(QMainWindow):
         elegidas = self._seleccionadas()
         for b in self._con_seleccion:
             b.setEnabled(bool(elegidas))
+        for b in self._con_elegidas:
+            b.setEnabled(bool(elegidas))
+        ordenables = [d for d in elegidas if d.tipo != "video" and d.estado != LISTA]
+        self.boton_secuencial.setEnabled(bool(ordenables))
+        self.boton_secuencial.setChecked(bool(ordenables) and all(d.secuencial for d in ordenables))
+        self.boton_previa.setEnabled(len(elegidas) == 1 and vista_previa.se_puede(elegidas[0]))
         for b in self._con_torrent:
             b.setEnabled(any(d.tipo == "torrent" and d.estado == LISTA for d in elegidas))
         self.boton_pares.setEnabled(len(elegidas) == 1 and elegidas[0].tipo == "torrent")
@@ -477,6 +532,75 @@ class Ventana(QMainWindow):
             if d.tipo == "torrent" and d.estado == LISTA:
                 (self.gestor.iniciar if prender else self.gestor.pausar)(d)
         self._tick()
+
+    def _cambiar(self, **campos):
+        for d in self._seleccionadas():
+            self.gestor.cambiar(d, **campos)
+        self._tick()
+
+    def _secuencial(self):
+        prender = self.boton_secuencial.isChecked()
+        for d in self._seleccionadas():
+            if d.tipo != "video" and d.estado != LISTA:
+                self.gestor.cambiar(d, secuencial=prender)
+        self._tick()
+
+    def _llenar_limites(self, menu: QMenu):
+        elegidas = self._seleccionadas()
+        actuales = {d.limite_kbs for d in elegidas}
+        menu.clear()
+        for kbs in LIMITES_KBS:
+            a = menu.addAction(formato.velocidad(kbs * 1024) if kbs else "Sin límite propio",
+                               lambda k=kbs: self._cambiar(limite_kbs=k))
+            a.setCheckable(True)
+            a.setChecked(actuales == {kbs})
+        menu.addSeparator()
+        menu.addAction("Otro…", self._otro_limite)
+
+    def _otro_limite(self):
+        elegidas = self._seleccionadas()
+        if elegidas:
+            kbs, ok = QInputDialog.getInt(self, "Límite propio", "KB/s para las elegidas (0 = sin límite):",
+                                          elegidas[0].limite_kbs, 0, 10_000_000, 50)
+            if ok:
+                self._cambiar(limite_kbs=kbs)
+
+    def _todas_las_etiquetas(self) -> list[str]:
+        return sorted({e for d in self.gestor.descargas for e in d.etiquetas}, key=str.lower)
+
+    def _etiquetar(self):
+        elegidas = self._seleccionadas()
+        if not elegidas:
+            return
+        dialogo = DialogoEtiquetas(elegidas, self._todas_las_etiquetas(), self)
+        if dialogo.exec():
+            for d in elegidas:
+                self.gestor.cambiar(d, etiquetas=dialogo.para(d))
+            self._tick()
+
+    def _filtrar_etiqueta(self, etiqueta: str):
+        self.modelo.etiqueta = etiqueta or ""
+        self._tick()
+
+    def _refrescar_etiquetas(self):
+        """El desplegable tiene las que están en uso; si la filtrada desaparece, vuelve a «Todas»."""
+        c, hay = self.combo_etiqueta, ["", *self._todas_las_etiquetas()]
+        if [c.itemData(i) for i in range(c.count())] == hay:
+            return
+        if self.modelo.etiqueta not in hay:
+            self.modelo.etiqueta = ""
+        c.blockSignals(True)
+        c.clear()
+        for e in hay:
+            c.addItem(e or "Todas", e)
+        c.setCurrentIndex(c.findData(self.modelo.etiqueta))
+        c.blockSignals(False)
+
+    def _vista_previa(self):
+        elegidas = self._seleccionadas()
+        if len(elegidas) == 1:
+            from ui.vista_previa import DialogoVistaPrevia      # carga el reproductor solo si se usa
+            DialogoVistaPrevia(elegidas[0], self).exec()
 
     def _ver_pares(self):
         elegidas = self._seleccionadas()
@@ -516,7 +640,7 @@ class Ventana(QMainWindow):
     def _cambio_pestania(self, _indice: int = 0):
         clave = self.ribbon.clave()
         # Video sirve igual para la lista y para el LinkGrabber: deja lo que se estaba viendo
-        pagina = {"descargas": 0, "torrents": 0, "conexion": 0, "grabber": 1, "programa": 2}.get(clave)
+        pagina = {"descargas": 0, "organizar": 0, "torrents": 0, "conexion": 0, "grabber": 1, "programa": 2}.get(clave)
         if pagina is None and self.contenido.currentIndex() == 2:
             pagina = 0
         if pagina is not None:
@@ -602,9 +726,53 @@ class Ventana(QMainWindow):
         self._cerrada = True
         self.reloj.stop()
         self.grabber.cerrar()
+        self.favicones.cerrar()
         self.gestor.cerrar()
         self.bandeja.hide()
 
     def closeEvent(self, e):
+        if self._cerrada or not (self.ajustes.cerrar_a_bandeja and self.bandeja.isVisible()):
+            self.cerrar_de_verdad()
+            e.accept()
+            QApplication.quit()
+            return
+        e.ignore()
+        self.hide()
+        if not self.ajustes.aviso_bandeja:
+            self.ajustes.aviso_bandeja = True
+            self.ajustes.guardar()
+            self.bandeja.showMessage(APP_NOMBRE, "Sigo bajando acá, en la bandeja. Para cerrarme del todo: clic derecho, "
+                                     "Salir. Se cambia en Ajustes.", QIcon(ICONO), 6000)
+
+    # ─── Bandeja del sistema ──────────────────────────────────────────────────
+
+    def mostrar(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def salir(self):
         self.cerrar_de_verdad()
-        e.accept()
+        QApplication.quit()
+
+    def _armar_menu_bandeja(self):
+        m = self.menu_bandeja
+        m.clear()
+        m.addAction("Abrir Tiniebla Downloader", self.mostrar)
+        m.addAction("Pegar links", lambda: (self.mostrar(), self._pegar()))
+        m.addSeparator()
+        m.addAction("Iniciar todo", self.gestor.iniciar_todo)
+        m.addAction("Pausar todo", self.gestor.pausar_todo)
+        limite = m.addMenu("Límite general")
+        for kbs in LIMITES_KBS:
+            a = limite.addAction(formato.velocidad(kbs * 1024) if kbs else "Sin límite",
+                                 lambda k=kbs: self._limite_general(k))
+            a.setCheckable(True)
+            a.setChecked(self.ajustes.limite_kbs == kbs)
+        m.addSeparator()
+        m.addAction("Salir", self.salir)
+
+    def _limite_general(self, kbs: int):
+        self._preferencia("limite_kbs", kbs)
+        self._rehacer_ribbon()

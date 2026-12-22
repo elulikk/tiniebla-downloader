@@ -31,7 +31,7 @@ VIOLETA = "#a855f7"
 
 # Color de cada pestaña (franja de arriba y líneas laterales), como los módulos de MAGNETO
 COLOR_TIPO = {"http": "#3b82f6", "video": "#ec4899", "torrent": "#84cc16"}
-COLOR_PESTANIA = {"descargas": CIAN, "grabber": VIOLETA, "video": COLOR_TIPO["video"],
+COLOR_PESTANIA = {"descargas": CIAN, "grabber": VIOLETA, "organizar": "#14b8a6", "video": COLOR_TIPO["video"],
                   "torrents": COLOR_TIPO["torrent"], "conexion": AZUL, "programa": VERDE}
 
 COLOR_ESTADO = {"cola": APAGADO, "bajando": CIAN, "pausada": AMBAR, "lista": VERDE, "error": ROJO2,

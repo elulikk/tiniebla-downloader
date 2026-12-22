@@ -4,6 +4,7 @@ Tiniebla Downloader - Tabla de descargas
 Archivos, videos y torrents en la misma lista. Cada tipo tiene su color: la franja de la izquierda y la etiqueta.
 El modelo se refresca entero cada medio segundo: es barato y evita desfasajes con los hilos.
 """
+import zlib
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QRectF, Qt
@@ -14,9 +15,9 @@ from tdl import formato, plugins, red, videos
 from tdl.motor import BAJANDO, EXTRAYENDO, LISTA, NOMBRES_ESTADO, Gestor
 from ui import iconos, tema
 
-COLUMNAS = ("Tipo", "Nombre", "Detalles", "Tamaño", "Progreso", "Velocidad", "Restante", "Estado", "Paquete")
+COLUMNAS = ("Tipo", "Nombre", "Detalles", "Tamaño", "Progreso", "Velocidad", "Restante", "Estado", "Etiquetas", "Paquete")
 (COL_TIPO, COL_NOMBRE, COL_DETALLES, COL_TAMANIO, COL_PROGRESO, COL_VELOCIDAD, COL_RESTANTE, COL_ESTADO,
- COL_PAQUETE) = range(len(COLUMNAS))
+ COL_ETIQUETAS, COL_PAQUETE) = range(len(COLUMNAS))
 NOMBRES_TIPO = {"http": "Archivo", "video": "Video", "torrent": "Torrent"}
 
 
@@ -43,14 +44,17 @@ def estado_visible(d) -> str:
 
 
 class ModeloDescargas(QAbstractTableModel):
-    def __init__(self, gestor: Gestor, parent=None):
+    def __init__(self, gestor: Gestor, favicones, parent=None):
         super().__init__(parent)
+        self.favicones = favicones
         self.gestor = gestor
         self.filtro = ""            # "" = todo, o un tipo
+        self.etiqueta = ""          # "" = todas
         self._filas = list(gestor.descargas)
 
     def refrescar(self) -> None:
-        actuales = [d for d in self.gestor.descargas if not self.filtro or d.tipo == self.filtro]
+        actuales = [d for d in self.gestor.descargas if self.filtro in ("", d.tipo)
+                    and (not self.etiqueta or self.etiqueta in d.etiquetas)]
         antes, ahora = [d.id for d in self._filas], [d.id for d in actuales]
         if antes == ahora:
             if self._filas:
@@ -88,12 +92,20 @@ class ModeloDescargas(QAbstractTableModel):
         col = indice.column()
         if rol == Qt.DisplayRole:
             return self._texto(d, col)
+        if rol == Qt.DecorationRole:
+            if col != COL_NOMBRE:
+                return None
+            # Sin favicon (o hasta que llegue) va el ícono del tipo, así los nombres quedan alineados
+            return self.favicones.de(d.url) or iconos.pixmap({"http": "archivo"}.get(d.tipo, d.tipo), tema.APAGADO, 16)
         if rol == Qt.ForegroundRole:
             if col == COL_ESTADO:
                 return QBrush(QColor(tema.COLOR_ESTADO.get(estado_visible(d), tema.TEXTO)))
             return None if col == COL_NOMBRE else QBrush(QColor(tema.APAGADO))
         if rol == Qt.ToolTipRole:
-            return "\n".join(p for p in (d.nombre, red.ocultar_clave(d.url)[:300], f"Carpeta: {d.carpeta}", detalles(d), d.detalle) if p)
+            return "\n".join(p for p in (d.nombre, red.ocultar_clave(d.url)[:300], f"Carpeta: {d.carpeta}", detalles(d), d.detalle,
+                                         f"Límite propio: {d.limite_kbs} KB/s" if d.limite_kbs else "",
+                                         "En orden, de principio a fin" if d.secuencial else "",
+                                         "Etiquetas: " + ", ".join(d.etiquetas) if d.etiquetas else "") if p)
         if rol == Qt.TextAlignmentRole and col in (COL_TAMANIO, COL_VELOCIDAD, COL_RESTANTE):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if rol == Qt.UserRole:
@@ -105,7 +117,8 @@ class ModeloDescargas(QAbstractTableModel):
         if col == COL_TIPO:
             return tipo_visible(d)
         if col == COL_NOMBRE:
-            return d.nombre or red.ocultar_clave(d.url)
+            marca = {2: "▲ ", 0: "▼ "}.get(d.prioridad, "")
+            return marca + (d.nombre or red.ocultar_clave(d.url))
         if col == COL_DETALLES:
             return detalles(d)
         if col == COL_TAMANIO:
@@ -122,6 +135,8 @@ class ModeloDescargas(QAbstractTableModel):
             estado = estado_visible(d)
             texto = "Sembrando" if estado == "sembrando" else NOMBRES_ESTADO.get(estado, estado)
             return f"{texto} · {d.detalle}" if d.detalle else texto
+        if col == COL_ETIQUETAS:
+            return ", ".join(d.etiquetas)
         return d.paquete
 
 
@@ -152,6 +167,37 @@ class DelegadoTipo(QStyledItemDelegate):
         f.setPointSizeF(8.5)
         painter.setFont(f)
         painter.drawText(placa.adjusted(27, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, texto)
+        painter.restore()
+
+
+def color_etiqueta(texto: str) -> QColor:
+    """Siempre el mismo para la misma etiqueta."""
+    return QColor.fromHsv(zlib.crc32(texto.lower().encode()) % 360, 150, 215)
+
+
+class DelegadoEtiquetas(QStyledItemDelegate):
+    def paint(self, painter: QPainter, opcion, indice):
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        if opcion.state & QStyle.State_Selected:
+            painter.fillRect(opcion.rect, QColor(tema.SELECCION))
+        painter.setClipRect(opcion.rect)
+        f = painter.font()
+        f.setPointSizeF(8)
+        painter.setFont(f)
+        x = opcion.rect.left() + 5
+        for texto in indice.data(Qt.UserRole).etiquetas:
+            ancho = painter.fontMetrics().horizontalAdvance(texto) + 14
+            placa = QRectF(x, opcion.rect.top() + 6, ancho, opcion.rect.height() - 12)
+            color = color_etiqueta(texto)
+            fondo = QColor(color)
+            fondo.setAlpha(45)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(fondo)
+            painter.drawRoundedRect(placa, 8, 8)
+            painter.setPen(color)
+            painter.drawText(placa, Qt.AlignCenter, texto)
+            x += ancho + 4
         painter.restore()
 
 

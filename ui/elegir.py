@@ -5,7 +5,7 @@ Tiniebla Downloader - Elegir formato de un video, archivos de un torrent y ver s
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from tdl import formato, torrents, videos
@@ -170,6 +170,42 @@ class DialogoArchivos(QDialog):
         self.tamanio = sum(t for _i, t in si)
         self.total.setText(f"{len(si)} de {len(items)} archivos · {formato.tamanio(self.tamanio)}")
         self._ok.setEnabled(bool(si))
+
+
+class DialogoEtiquetas(QDialog):
+    """Las etiquetas de una o varias descargas: marcar entre las que ya existen o escribir nuevas."""
+
+    def __init__(self, descargas: list, existentes: list[str], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Etiquetas")
+        self.resize(380, 380)
+        self.lista = _lista(["Etiqueta"])
+        self.lista.header().hide()
+        self.lista.setSelectionMode(QAbstractItemView.NoSelection)
+        for e in existentes:
+            con = sum(e in d.etiquetas for d in descargas)
+            self._sumar(e, Qt.Checked if con == len(descargas) else Qt.PartiallyChecked if con else Qt.Unchecked)
+        self.nueva = QLineEdit()
+        self.nueva.setPlaceholderText("Nuevas, separadas por comas")
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.lista, 1)
+        lay.addWidget(self.nueva)
+        lay.addWidget(_botones(self, "Guardar"))
+        self.nueva.setFocus()
+
+    def _sumar(self, texto: str, estado):
+        item = QTreeWidgetItem([texto])
+        item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+        item.setCheckState(0, estado)
+        self.lista.addTopLevelItem(item)
+
+    def para(self, d) -> list[str]:
+        """Cómo quedan las de `d` (las marcadas a medias no se tocan)."""
+        items = [self.lista.topLevelItem(i) for i in range(self.lista.topLevelItemCount())]
+        si = {i.text(0) for i in items if i.checkState(0) == Qt.Checked}
+        no = {i.text(0) for i in items if i.checkState(0) == Qt.Unchecked}
+        nuevas = {t.strip()[:30] for t in self.nueva.text().split(",") if t.strip()}
+        return sorted((set(d.etiquetas) - no) | si | nuevas, key=str.lower)
 
 
 class DialogoPares(QDialog):
