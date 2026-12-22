@@ -51,6 +51,8 @@ class Ajustes:
     torrents_simultaneos: int = 3
     torrent_subida_kbs: int = 0       # 0 = sin límite
     torrent_ratio: float = 1.0        # hasta cuánto compartir al terminar; 0 = no sembrar
+    torrent_siembra_min: int = 0      # cortar después de tantos minutos; 0 = sin límite
+    torrent_inactivo_min: int = 0     # cortar si nadie pide nada por tantos minutos; 0 = sin límite
     torrent_puerto: int = 6881
     buscar_actualizaciones: bool = True
 

@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 from tdl.config import APP_VERSION, Ajustes, carpeta_datos
 from tdl.plugins.base import Enlace, LinkCaido
 
+SEGUNDOS_ENTRE_GUARDADOS = 60
 MAX_TORRENT = 20 * 1024 * 1024
 _sesion = None
 _candado = threading.RLock()
@@ -109,7 +110,7 @@ def _limites(ajustes: Ajustes) -> None:
                             "upload_rate_limit": ajustes.torrent_subida_kbs * 1024})
 
 
-def _poner(d, ajustes: Ajustes, arrancar: bool = True):
+def _poner(d, ajustes: Ajustes, arrancar: bool = True, solo_subir: bool = False):
     """El torrent de `d` dentro de la sesión; lo agrega si no estaba."""
     import libtorrent as lt
     with _candado:
@@ -144,6 +145,9 @@ def _poner(d, ajustes: Ajustes, arrancar: bool = True):
                 raise RuntimeError("Ese torrent ya está en la lista.")
             _manejadores[d.id] = h
         if arrancar:
+            h.clear_error()
+            modo = lt.torrent_flags.upload_mode
+            (h.set_flags if solo_subir else h.unset_flags)(modo)
             h.resume()
         return h
 
@@ -188,12 +192,19 @@ def bajar(d, gestor, parar: threading.Event) -> None:
     import libtorrent as lt
     if disponible():
         raise RuntimeError(disponible())
+    completo = 0 < d.tamanio <= d.bajado
     h = _poner(d, gestor.ajustes)
+    if completo:        # «De cero» sobre uno terminado: se revisa el disco y se baja solo lo que falte
+        h.force_recheck()
+    guardado = time.monotonic()
     verificando = (lt.torrent_status.checking_files, lt.torrent_status.checking_resume_data)
     while not parar.is_set():
         st = h.status()
         if st.errc.value():
             raise RuntimeError(f"Error del torrent: {st.errc.message()}")
+        if h.flags() & lt.torrent_flags.upload_mode:
+            # libtorrent deja de escribir sin dar error (disco lleno, sin permiso): si no se mira, queda colgado
+            raise RuntimeError("No se pudo escribir en el disco: fijate si está lleno o si falta permiso.")
         if st.has_metadata:
             d.nombre = re.split(r"[\\/]", h.torrent_file().files().file_path(0))[0] or st.name
             d.tamanio, d.bajado = st.total_wanted, st.total_wanted_done
@@ -205,7 +216,11 @@ def bajar(d, gestor, parar: threading.Event) -> None:
         elif st.is_finished:
             break
         else:
-            d.detalle = "" if st.num_peers else "Buscando pares…"
+            d.detalle = "Buscando pares…" if not st.num_peers else \
+                "" if st.download_payload_rate else "Esperando a los pares…"
+        if st.has_metadata and time.monotonic() - guardado > SEGUNDOS_ENTRE_GUARDADOS:
+            _guardar([d.id])        # por si se corta la luz
+            guardado = time.monotonic()
         parar.wait(0.5)
     if parar.is_set():
         h.pause()
@@ -233,15 +248,40 @@ def cuidar(descargas, ajustes: Ajustes) -> None:
         if not d.opciones.get("sembrar"):
             continue
         try:
-            h = _manejadores.get(d.id) or _poner(d, ajustes)
+            h = _manejadores.get(d.id) or _poner(d, ajustes, solo_subir=True)
             if h.flags() & 16:       # torrent_flags.paused
                 h.resume()
-            _anotar(d, h.status())
+            st = h.status()
+            _anotar(d, st)
         except RuntimeError:
             d.opciones["sembrar"] = False
             continue
-        if d.opciones["sembrar"] == "auto" and d.opciones["vivo"]["ratio"] >= ajustes.torrent_ratio:
+        if st.errc.value() or st.state in (st.downloading, st.downloading_metadata):
+            # Faltan archivos o no se pueden leer: no se vuelven a bajar solos
             sembrar(d, False)
+            d.detalle = "Faltan archivos: «De cero» los vuelve a bajar"
+        elif d.opciones["sembrar"] == "auto" and _cumplio(st, d.opciones["vivo"]["ratio"], ajustes):
+            sembrar(d, False)
+
+
+def _cumplio(st, ratio: float, ajustes: Ajustes) -> bool:
+    """Si ya compartió lo que piden los ajustes. Alcanza con cualquiera de los tres límites."""
+    sembrando = st.finished_duration.total_seconds()
+    quieto = min(sembrando, time.time() - st.last_upload.timestamp()) if st.last_upload else sembrando
+    return ratio >= ajustes.torrent_ratio \
+        or 0 < ajustes.torrent_siembra_min * 60 <= sembrando \
+        or 0 < ajustes.torrent_inactivo_min * 60 <= quieto
+
+
+def pares(d) -> list[dict]:
+    """Con quién está conectado ahora, de más rápido a más lento."""
+    h = _manejadores.get(d.id)
+    if h is None or not h.is_valid():
+        return []
+    lista = [{"ip": p.ip[0], "cliente": p.client.decode("utf-8", "replace") if isinstance(p.client, bytes) else p.client,
+              "progreso": p.progress, "bajada": p.payload_down_speed, "subida": p.payload_up_speed}
+             for p in h.get_peer_info()]
+    return sorted(lista, key=lambda p: -(p["bajada"] + p["subida"]))
 
 
 def aplicar_ajustes(ajustes: Ajustes) -> None:

@@ -1,14 +1,14 @@
 """
-Tiniebla Downloader - Elegir formato de un video y archivos de un torrent
-=========================================================================
+Tiniebla Downloader - Elegir formato de un video, archivos de un torrent y ver sus pares
+======================================================================================
 """
 import threading
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
-from tdl import formato, videos
+from tdl import formato, torrents, videos
 from ui import tema
 from ui.ribbon import combo
 
@@ -170,3 +170,38 @@ class DialogoArchivos(QDialog):
         self.tamanio = sum(t for _i, t in si)
         self.total.setText(f"{len(si)} de {len(items)} archivos · {formato.tamanio(self.tamanio)}")
         self._ok.setEnabled(bool(si))
+
+
+class DialogoPares(QDialog):
+    """Con quién está conectado un torrent, al día mientras está abierto."""
+
+    def __init__(self, d, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Pares del torrent")
+        self.resize(720, 420)
+        self.d = d
+        self.lista = _lista(["Dirección", "Programa", "Tiene", "Nos baja a", "Le subimos a"])
+        self.resumen = QLabel()
+        nombre = QLabel(d.nombre)
+        nombre.setStyleSheet("font-weight:bold;font-size:11pt")
+        botones = QDialogButtonBox(QDialogButtonBox.Close)
+        botones.button(QDialogButtonBox.Close).setText("Cerrar")
+        botones.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        for w in (nombre, self.lista, self.resumen, botones):
+            lay.addWidget(w)
+        self._reloj = QTimer(self)
+        self._reloj.timeout.connect(self._refrescar)
+        self._reloj.start(1000)
+        self._refrescar()
+
+    def _refrescar(self):
+        pares = torrents.pares(self.d)
+        arriba = self.lista.verticalScrollBar().value()
+        self.lista.clear()
+        for p in pares:
+            self.lista.addTopLevelItem(QTreeWidgetItem([
+                p["ip"], p["cliente"], f"{p['progreso'] * 100:.0f}%",
+                formato.velocidad(p["bajada"]) if p["bajada"] else "", formato.velocidad(p["subida"]) if p["subida"] else ""]))
+        self.lista.verticalScrollBar().setValue(arriba)
+        self.resumen.setText(f"{len(pares)} conectados" if pares else "Sin conexiones en este momento")

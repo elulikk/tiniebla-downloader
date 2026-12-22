@@ -1,6 +1,8 @@
 """Un torrent local: una sesión de libtorrent aparte lo comparte y el gestor lo baja."""
 import os
 import time
+from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -36,6 +38,8 @@ def _hasta(gestor, cond, puerto=0, d=None, segundos=30):
     while time.time() < limite:
         gestor.tick()
         if puerto and d.id in torrents._manejadores:
+            # Con un solo par, la espera normal de 60 s para reconectar frenaría la prueba
+            torrents._sesion.apply_settings({"min_reconnect_time": 1})
             torrents._manejadores[d.id].connect_peer(("127.0.0.1", puerto))
         if cond():
             return
@@ -68,6 +72,42 @@ def test_baja_siembra_retoma_y_borra(semilla, tmp_path):
     g2.quitar(d2, borrar_archivos=True)
     _hasta(g2, lambda: not os.path.exists(os.path.join(os.path.dirname(ajeno), "uno.bin")), 0, d2, 10)
     assert os.path.exists(ajeno)        # solo borra lo del torrent
+
+
+def test_no_vuelve_a_bajar_lo_borrado(semilla, tmp_path):
+    archivo, contenido, ses, h = semilla
+    h.set_upload_limit(2_000_000)
+    e = linkgrabber.revisar(archivo)[0]
+    g = Gestor(Ajustes(carpeta_descargas=str(tmp_path / "b"), torrent_puerto=0))
+    d = g.agregar(e.url, e.nombre, "torrent", opciones={"torrent": e.extra["torrent"]})
+    vistos = []                 # al terminar, dos semillas se sueltan: se mira mientras baja
+    _hasta(g, lambda: vistos.extend(torrents.pares(d)) or d.estado in ("lista", "error"), ses.listen_port(), d)
+    assert d.estado == "lista", d.detalle
+    assert vistos and vistos[0]["ip"] == "127.0.0.1" and isinstance(vistos[0]["cliente"], str)
+    st = ses.get_torrents()[0].status()     # la semilla sí subió: que el cálculo ande con datos de verdad
+    assert st.last_upload and torrents._cumplio(st, 0, Ajustes(torrent_inactivo_min=5)) is False
+    g.cerrar()
+    borrado = os.path.join(d.ruta, "uno.bin")
+    os.remove(borrado)
+    g = Gestor(g.ajustes)
+    d = g.buscar(d.id)
+    _hasta(g, lambda: not d.opciones["sembrar"], ses.listen_port(), d)
+    assert "Faltan archivos" in d.detalle and d.estado == "lista"
+    assert not os.path.exists(borrado)
+    g.reintentar(d)             # a pedido sí, y solo lo que falta
+    _hasta(g, lambda: d.estado in ("lista", "error"), ses.listen_port(), d)
+    assert d.estado == "lista", d.detalle
+    with open(borrado, "rb") as f:
+        assert f.read() == contenido["uno.bin"]
+    g.cerrar()
+
+
+@pytest.mark.parametrize("ratio, minutos, quieto, sembrando, corta", [
+    (1, 0, 0, 9999, False), (0.2, 0, 0, 10, True), (1, 5, 0, 301, True), (1, 5, 0, 200, False), (1, 0, 5, 301, True)])
+def test_limites_de_siembra(ratio, minutos, quieto, sembrando, corta):
+    st = SimpleNamespace(finished_duration=timedelta(seconds=sembrando), last_upload=None)
+    a = Ajustes(torrent_ratio=ratio, torrent_siembra_min=minutos, torrent_inactivo_min=quieto)
+    assert torrents._cumplio(st, 0.5, a) is corta
 
 
 def test_elegir_archivos(semilla, tmp_path):

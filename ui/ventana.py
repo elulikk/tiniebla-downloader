@@ -20,7 +20,7 @@ from ui import tema
 from ui.bordes import Bordes
 from ui.dialogo_actualizar import DialogoActualizar, Vigia, reiniciar_app
 from ui.dialogos import DialogoAcerca, DialogoAjustes, DialogoPlugins, pestania_novedades
-from ui.elegir import DialogoFormato
+from ui.elegir import DialogoFormato, DialogoPares
 from ui.pestania_grabber import PestaniaGrabber
 from ui.ribbon import Grupo, Ribbon, combo
 from ui.tabla_descargas import (COL_NOMBRE, COL_PROGRESO, COL_TIPO, COLUMNAS, DelegadoProgreso, DelegadoTipo,
@@ -210,6 +210,8 @@ class Ventana(QMainWindow):
             siembra.boton("Sembrar", "subir", lambda: self._sembrar(True), color["torrent"],
                           "Seguir compartiendo los torrents terminados elegidos"),
             siembra.boton("Cortar", "frenar", lambda: self._sembrar(False), tema.ROJO, "Dejar de compartir")]
+        self.boton_pares = siembra.boton("Pares", "todo", self._ver_pares, color["torrent"],
+                                         "Con quién está conectado el torrent elegido")
         ratio = QDoubleSpinBox()
         ratio.setRange(0, 100)
         ratio.setSingleStep(0.5)
@@ -222,6 +224,8 @@ class Ventana(QMainWindow):
         limites = Grupo("Límites")
         limites.campos([("Subida", numero("torrent_subida_kbs", 1_000_000, " KB/s", "Sin límite")),
                         ("Hasta ratio", ratio)],
+                       [("Hasta", numero("torrent_siembra_min", 100_000, " min", "Sin límite")),
+                        ("Sin actividad", numero("torrent_inactivo_min", 100_000, " min", "Sin límite"))],
                        [("A la vez", numero("torrents_simultaneos", 50, "", minimo=1))])
         r.pestania("torrents", "Torrents", nuevo, siembra, limites)
 
@@ -439,6 +443,7 @@ class Ventana(QMainWindow):
             b.setEnabled(bool(elegidas))
         for b in self._con_torrent:
             b.setEnabled(any(d.tipo == "torrent" and d.estado == LISTA for d in elegidas))
+        self.boton_pares.setEnabled(len(elegidas) == 1 and elegidas[0].tipo == "torrent")
         link = self.grabber.elegido()
         en_grabber = self.contenido.currentWidget() is self.grabber
         self.boton_formato_grabber.setEnabled(bool(link and link.tipo == "video" and link.estado == "ok"))
@@ -471,6 +476,11 @@ class Ventana(QMainWindow):
             if d.tipo == "torrent" and d.estado == LISTA:
                 (self.gestor.iniciar if prender else self.gestor.pausar)(d)
         self._tick()
+
+    def _ver_pares(self):
+        elegidas = self._seleccionadas()
+        if len(elegidas) == 1 and elegidas[0].tipo == "torrent":
+            DialogoPares(elegidas[0], self).exec()
 
     def _preferencia(self, campo: str, valor):
         setattr(self.ajustes, campo, valor)
