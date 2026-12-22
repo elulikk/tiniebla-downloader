@@ -64,7 +64,7 @@ class PestaniaGrabber(QWidget):
         self.arbol.setAlternatingRowColors(True)
         self.arbol.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.arbol.itemDoubleClicked.connect(self._doble_clic)
-        self.columnas = Columnas(self.arbol, self.arbol.header(), ajustes, "grabber",
+        self.columnas = Columnas(self.arbol, "grabber",
                                  {C_TIPO: 90, C_FORMATO: 230, C_TAMANIO: 90, C_ESTADO: 260, C_URL: 340}, C_NOMBRE)
 
         self.paquete = QLineEdit()

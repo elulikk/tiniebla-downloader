@@ -5,11 +5,12 @@ Tiniebla Downloader - Elegir formato de un video, archivos de un torrent y ver s
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from tdl import formato, videos
 from ui import tema
+from ui.columnas import Columnas
 from ui.ribbon import combo
 
 
@@ -23,7 +24,6 @@ def _lista(columnas: list[str]) -> QTreeWidget:
     t.setRootIsDecorated(False)
     t.setAlternatingRowColors(True)
     t.setSelectionMode(QAbstractItemView.SingleSelection)
-    t.header().setSectionResizeMode(QHeaderView.ResizeToContents)
     return t
 
 
@@ -55,6 +55,8 @@ class DialogoFormato(QDialog):
         self.aviso.setStyleSheet(f"color:{tema.APAGADO}")
         self.video = _lista(["Resolución", "Códec", "FPS", "Color", "Bitrate", "Tamaño", "Audio"])
         self.audio = _lista(["Códec", "Bitrate", "Idioma", "Tamaño"])
+        Columnas(self.video, "formatos_video", {1: 80, 2: 50, 3: 55, 4: 85, 5: 80, 6: 70}, minimo=150)
+        Columnas(self.audio, "formatos_audio", {1: 80, 2: 60, 3: 80}, minimo=130)
         self.contenedor = combo(videos.CONTENEDORES, self.opciones["contenedor"], lambda _v: None)
         listas = QHBoxLayout()
         for texto, w, peso in (("Video", self.video, 3), ("Audio", self.audio, 2)):
@@ -143,7 +145,7 @@ class DialogoArchivos(QDialog):
         self.resize(720, 460)
         self.excluidos = list(excluidos)
         self.lista = _lista(["Archivo", "Tamaño"])
-        self.lista.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        Columnas(self.lista, "torrent_archivos", {1: 110})
         for ruta, tamanio, indice in archivos:
             item = QTreeWidgetItem([ruta, formato.tamanio(tamanio)])
             item.setData(0, Qt.UserRole, (indice, tamanio))
@@ -217,6 +219,7 @@ class DialogoPares(QDialog):
         self.resize(720, 420)
         self.d = d
         self.lista = _lista(["Dirección", "Programa", "Tiene", "Nos baja a", "Le subimos a"])
+        Columnas(self.lista, "torrent_pares", {0: 140, 2: 70, 3: 100, 4: 110}, nombre=1, minimo=130)
         self.resumen = QLabel()
         nombre = QLabel(d.nombre)
         nombre.setStyleSheet("font-weight:bold;font-size:11pt")

@@ -278,3 +278,73 @@ def test_los_paneles_recuerdan_su_tamanio(crear):
     w = crear(_ajustes_guardados())
     _abrir(w)
     assert abs(w.filtros.width() - ancho) <= 3 and abs(w.detalle.height() - alto) <= 6
+
+
+# ─── Columnas de todas las tablas ─────────────────────────────────────────────
+
+def _tablas(v):
+    """Cada tabla con encabezado de la app, con la ventana o el diálogo que la muestra."""
+    from ui.elegir import DialogoArchivos, DialogoEtiquetas, DialogoFormato, DialogoPares
+    formatos = {"video": [], "audio": []}
+    d = v.gestor.descargas[2]
+    dialogos = [DialogoFormato("http://x", "t", {}, formatos, v.ajustes, v),
+                DialogoArchivos("t", [("a.bin", 10, 0)], [], v), DialogoPares(d, v), DialogoEtiquetas([d], ["a"], v)]
+    return [v, *dialogos]
+
+
+def test_todas_las_tablas_se_ajustan_y_recuerdan(crear):
+    from PySide6.QtWidgets import QHeaderView, QTreeView, QTableView, QWidget
+
+    def visibles(raiz: QWidget):
+        # Las de un solo dato sin encabezado (etiquetas, filtros del costado) no son tablas de columnas
+        return [t for t in (*raiz.findChildren(QTreeView), *raiz.findChildren(QTableView))
+                if not (isinstance(t, QTreeView) and t.isHeaderHidden())]
+
+    def cabecera(t):
+        return t.horizontalHeader() if isinstance(t, QTableView) else t.header()
+
+    def recorrer(v):
+        encontradas = {}
+        for raiz in _tablas(v):
+            raiz.show()
+            for t in visibles(raiz):
+                if raiz is not v or t.window() is v:       # los diálogos cuelgan de la ventana
+                    clave = t.property("claveColumnas")
+                    assert clave, f"sin columnas ajustables: {type(t).__name__} en {type(raiz).__name__}"
+                    encontradas[clave] = (t, raiz)
+        return encontradas
+
+    v = crear()
+    _abrir(v)
+    tablas = recorrer(v)
+    assert set(tablas) == {"descargas", "grabber", "detalle_archivos", "detalle_pares", "formatos_video",
+                           "formatos_audio", "torrent_archivos", "torrent_pares"}
+    from ui.columnas import Columnas
+    anchos = {}
+    for n, (clave, (t, raiz)) in enumerate(sorted(tablas.items())):
+        cab = cabecera(t)
+        assert not cab.stretchLastSection()
+        assert all(cab.sectionResizeMode(c) == QHeaderView.Interactive for c in range(cab.count())), clave
+        columnas = t.findChild(Columnas)
+        # en una solapa o página tapada no hay ancho real: se la trae al frente
+        if clave.startswith("detalle_"):
+            v.tabla.selectRow(2)
+            v.detalle.solapas.setCurrentIndex(1 if clave == "detalle_archivos" else 2)
+        v.contenido.setCurrentIndex(1 if clave == "grabber" else 0)
+        app.processEvents()
+        assert t.isVisible(), clave
+        ancho = 130 + n * 7
+        cab.resizeSection(1, ancho)
+        assert cab.sectionSize(1) == ancho and columnas._sin_guardar, clave
+        anchos[clave] = ancho
+        t.hide()                # como al cerrar el diálogo, sin esperar el reloj
+        t.show()
+    assert {k: _ajustes_guardados().columnas[k]["anchos"][1] for k in anchos} == anchos
+    v.cerrar_de_verdad()
+
+    w = crear(_ajustes_guardados())
+    _abrir(w)
+    for clave, (t, _raiz) in recorrer(w).items():
+        assert cabecera(t).sectionSize(1) == anchos[clave], clave
+        t.findChild(Columnas).restaurar()
+        assert cabecera(t).sectionSize(1) != anchos[clave], clave

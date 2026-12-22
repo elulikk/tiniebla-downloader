@@ -42,6 +42,10 @@ _TRAZOS = {
     "secuencial": '<path d="M4 7h4v4H4zM10 7h4v4h-4zM16 7h4v4h-4zM4 17h15M16 14l3 3-3 3"/>',
     "etiqueta": '<path d="M3 11V4h7l10.500 10.500-7 7z"/><circle cx="7.500" cy="8" r="1"/>',
     "ver": '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10 8v5l4-2.500zM8 21h8"/>',
+    "sonido": '<path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>',
+    "mudo": '<path d="M4 9v6h4l5 4V5L8 9zM16.500 9.500l5 5M21.500 9.500l-5 5"/>',
+    "completa": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    "ventana": '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
     "plugin": '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/>',
 }
 

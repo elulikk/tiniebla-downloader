@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDoub
 from tdl import filtros, formato, videos, vista_previa
 from tdl.config import APP_NOMBRE, APP_VERSION, CARPETA_ASSETS, ESTUDIO, ICONO, Ajustes
 from tdl.motor import BAJANDO, COLA, ERROR, ESPERA, LISTA, PAUSADA, PRIORIDADES, Gestor
-from ui import tema
+from ui import columnas, tema
 from ui.bordes import Bordes
 from ui.columnas import Columnas
 from ui.dialogo_actualizar import DialogoActualizar, Vigia, reiniciar_app
@@ -37,13 +37,14 @@ LIMITES_KBS = (0, 100, 250, 500, 1024, 2048, 5120, 10240)
 ANCHOS_DE_FABRICA = {COL_TIPO: 92, COL_DETALLES: 230, COL_TAMANIO: 80, COL_PROGRESO: 130, COL_VELOCIDAD: 90,
                      COL_RESTANTE: 76, COL_ESTADO: 200, COL_ETIQUETAS: 130, COL_PAQUETE: 110}
 ALTO_FILA = 24
-PANELES = {"filtros": True, "detalles": True, "ancho_filtros": 180, "alto_detalles": 210}
+PANELES = {"filtros": True, "detalles": True, "ancho_filtros": 180, "alto_detalles": 210, "alto_reproductor": 440}
 
 
 class Ventana(QMainWindow):
     def __init__(self, ajustes: Ajustes):
         super().__init__()
         self.ajustes = ajustes
+        columnas.usar(ajustes)          # antes de armar cualquier tabla
         self.gestor = Gestor(ajustes)
         self.gestor.al_terminar = self._termino
         self._cerrada = False
@@ -52,6 +53,7 @@ class Ventana(QMainWindow):
         self._terminadas_pendientes: list = []
         self._mudanza = None            # la que está en curso
         self._en_tick = False
+        self._ampliado = False          # el panel de abajo está grande porque hay algo en el reproductor
         self._paneles = {**PANELES, **ajustes.paneles}
         self.setWindowTitle(f"{APP_NOMBRE} {APP_VERSION}")
         self.setWindowIcon(QIcon(ICONO))
@@ -139,7 +141,7 @@ class Ventana(QMainWindow):
         self._con_seleccion = [
             control.boton("Iniciar", "iniciar", lambda: self._sobre_seleccion(g.iniciar), tema.VERDE),
             control.boton("Pausar", "pausar", lambda: self._sobre_seleccion(g.pausar), tema.AMBAR),
-            control.boton("De cero", "reintentar", lambda: self._sobre_seleccion(g.reintentar),
+            control.boton("De cero", "reintentar", self._de_cero,
                           ayuda="Empezar de cero las elegidas")]
         cola = Grupo("Cola")
         cola.boton("Iniciar todo", "iniciar_todo", g.iniciar_todo, tema.VERDE)
@@ -320,9 +322,8 @@ class Ventana(QMainWindow):
         self.tabla.customContextMenuRequested.connect(self._menu)
         self.tabla.doubleClicked.connect(self._doble_clic)
         self.tabla.horizontalHeader().setHighlightSections(False)
-        self.columnas = Columnas(self.tabla, self.tabla.horizontalHeader(), self.ajustes, "descargas",
-                                 ANCHOS_DE_FABRICA, COL_NOMBRE,
-                                 rigidas=(COL_TIPO, COL_TAMANIO, COL_VELOCIDAD, COL_RESTANTE))
+        self.columnas = Columnas(self.tabla, "descargas", ANCHOS_DE_FABRICA, COL_NOMBRE,
+                                 rigidas=(COL_TIPO, COL_TAMANIO, COL_VELOCIDAD, COL_RESTANTE), ocultables=True)
 
         borrar = QAction(self.tabla)
         borrar.setShortcut(QKeySequence.Delete)
@@ -343,8 +344,10 @@ class Ventana(QMainWindow):
         lc.addWidget(self.tabla, 1)
         lc.addWidget(self.vacio, 1)
 
-        self.detalle = PanelDetalles()
+        self.detalle = PanelDetalles(self.ajustes)
         self.detalle.setMinimumHeight(110)
+        self.detalle.pidio_vista.connect(self._vista_previa)
+        self.detalle.vista_cambio.connect(self._agrandar_detalle)
         self.divisor_vertical = QSplitter(Qt.Vertical)
         self.divisor_vertical.addWidget(centro)
         self.divisor_vertical.addWidget(self.detalle)
@@ -372,6 +375,8 @@ class Ventana(QMainWindow):
         panel = self.filtros if clave == "filtros" else self.detalle
         if not ver:
             self._anotar_paneles()
+            if clave == "detalles":
+                self.detalle.soltar_vista()     # escondido no puede quedar sonando
         panel.setVisible(ver)
         self._paneles[clave] = ver
         if ver:
@@ -390,7 +395,18 @@ class Ventana(QMainWindow):
         if self.filtros.isVisible() and self.filtros.width() > 0:
             self._paneles["ancho_filtros"] = self.filtros.width()
         if self.detalle.isVisible() and self.detalle.height() > 0:
-            self._paneles["alto_detalles"] = self.detalle.height()
+            self._paneles["alto_reproductor" if self._ampliado else "alto_detalles"] = self.detalle.height()
+
+    def _agrandar_detalle(self, grande: bool):
+        """Con el reproductor el panel usa su propio alto; al soltar vuelve al de los datos."""
+        if grande == self._ampliado or not self.detalle.isVisible():
+            return
+        self._anotar_paneles()
+        self._ampliado = grande
+        total = sum(self.divisor_vertical.sizes())
+        dejar = 220 if grande else 120          # con el video, la lista no puede quedar en tres renglones
+        alto = min(self._paneles["alto_reproductor" if grande else "alto_detalles"], max(110, total - dejar))
+        self.divisor_vertical.setSizes([total - alto, alto])
 
     def _guardar_vista(self):
         """Columnas, paneles y si estaba maximizada: para abrir igual la próxima vez."""
@@ -454,6 +470,9 @@ class Ventana(QMainWindow):
         self.vacio.setText("Ninguna descarga coincide con el filtro." if self.gestor.descargas else self._texto_vacio)
         self.tabla.setVisible(hay)
         self.vacio.setVisible(not hay)
+        viendo = self.detalle.viendo()
+        if viendo is not None and (viendo not in self.gestor.descargas or viendo.moviendo):
+            self.detalle.soltar_vista()
         self._detallar()
         self._seguir_mudanza()
         cuenta = {e: 0 for e in (BAJANDO, COLA, ESPERA, PAUSADA, LISTA, ERROR)}
@@ -505,6 +524,7 @@ class Ventana(QMainWindow):
                                      "Esto no se puede deshacer.")
             if r != QMessageBox.Yes:
                 return
+        self._soltar_si(elegidas)
         ocupadas = sum(not self.gestor.quitar(d, borrar_archivos) for d in elegidas)
         self._tick()
         if ocupadas:
@@ -543,12 +563,12 @@ class Ventana(QMainWindow):
         limite = m.addMenu("Límite de velocidad")
         self._llenar_limites(limite)
         m.addAction("Etiquetas…", self._etiquetar)
-        if len(elegidas) == 1 and vista_previa.se_puede(elegidas[0]):
+        if len(elegidas) == 1 and not elegidas[0].moviendo and vista_previa.se_puede(elegidas[0]):
             m.addAction("Vista previa", self._vista_previa)
         m.addSeparator()
         m.addAction("Mover a la carpeta…" if len(elegidas) == 1 else
                     f"Mover a la carpeta… ({len(elegidas)})", self._mover_elegidas)
-        m.addAction("Empezar de cero", lambda: self._sobre_seleccion(self.gestor.reintentar))
+        m.addAction("Empezar de cero", self._de_cero)
         m.addSeparator()
         d = elegidas[0]
         if len(elegidas) == 1 and d.tipo == "video":
@@ -585,7 +605,17 @@ class Ventana(QMainWindow):
         if destino:
             self.mover_a(descargas, os.path.normpath(destino))
 
+    def _soltar_si(self, descargas: list):
+        """Antes de tocar los archivos de alguna, que el reproductor no los tenga abiertos."""
+        if self.detalle.viendo() in descargas:
+            self.detalle.soltar_vista()
+
+    def _de_cero(self):
+        self._soltar_si(self._seleccionadas())
+        self._sobre_seleccion(self.gestor.reintentar)
+
     def mover_a(self, descargas: list, destino: str):
+        self._soltar_si(descargas)
         self._mudanza = self.gestor.mover(descargas, destino)
         if self._mudanza:
             self._botones_mudanza(True)
@@ -638,6 +668,10 @@ class Ventana(QMainWindow):
     def _detallar(self):
         """La descarga actual (o la primera elegida) en el panel de abajo."""
         elegidas = self._seleccionadas()
+        viendo = self.detalle.viendo()
+        if not elegidas and viendo is not None and not filtros.cumple(viendo, self.modelo.estado, self.modelo.filtro,
+                                                                      self.modelo.etiqueta):
+            return          # la sacó el filtro (terminó, por ejemplo): se sigue viendo
         actual = self.modelo.descarga(self.tabla.currentIndex().row())
         self.detalle.mostrar_descarga(actual if actual in elegidas else (elegidas[0] if elegidas else None))
 
@@ -787,10 +821,16 @@ class Ventana(QMainWindow):
             self._tick()
 
     def _vista_previa(self):
+        """En el reproductor del panel de abajo."""
         elegidas = self._seleccionadas()
-        if len(elegidas) == 1:
-            from ui.vista_previa import DialogoVistaPrevia      # carga el reproductor solo si se usa
-            DialogoVistaPrevia(elegidas[0], self).exec()
+        d = elegidas[0] if len(elegidas) == 1 else self.detalle.descarga if not elegidas else None
+        if d is None or d.moviendo or not vista_previa.se_puede(d):
+            return
+        if not self.detalle.isVisible():
+            self._botones_panel["detalles"].setChecked(True)
+            self._ver_panel("detalles", True)
+        self.contenido.setCurrentIndex(0)
+        self.detalle.abrir_vista(d)
 
     def _ver_pares(self):
         elegidas = self._seleccionadas()
@@ -915,6 +955,7 @@ class Ventana(QMainWindow):
         self._cerrada = True
         self.reloj.stop()
         self._guardar_vista()
+        self.detalle.soltar_vista(final=True)
         self.grabber.cerrar()
         self.favicones.cerrar()
         self.gestor.cerrar()
@@ -928,6 +969,9 @@ class Ventana(QMainWindow):
             return
         e.ignore()
         self._guardar_vista()
+        if self.detalle.reproductor is not None:
+            self.detalle.reproductor.salir_pantalla()
+            self.detalle.reproductor.pausar()
         self.hide()
         if not self.ajustes.aviso_bandeja:
             self.ajustes.aviso_bandeja = True

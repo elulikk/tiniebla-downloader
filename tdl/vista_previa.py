@@ -10,6 +10,7 @@ import os
 import tempfile
 
 from tdl import torrents
+from tdl.motor import EXTRAYENDO, LISTA
 
 MEDIOS = {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".flv", ".wmv", ".mpg", ".mpeg", ".mp3", ".m4a",
           ".opus", ".ogg", ".flac", ".wav", ".aac"}
@@ -21,11 +22,17 @@ def extension(nombre: str) -> str:
     return os.path.splitext(nombre)[1].lower()
 
 
+def _completo(d) -> bool:
+    """Si el archivo con el nombre final ya es de esta descarga. Antes de eso puede ser de otra cosa, o estar
+    por convertirse, y tenerlo abierto frenaría el final de la descarga."""
+    return d.estado in (LISTA, EXTRAYENDO) and bool(d.nombre) and os.path.isfile(d.ruta)
+
+
 def se_puede(d) -> bool:
     if d.tipo == "http":
         return extension(d.nombre) in MEDIOS | IMAGENES and (d.bajado > 0 or os.path.isfile(d.ruta))
     if d.tipo == "video":
-        return os.path.isfile(d.ruta) or os.path.isfile(d.parcial)
+        return _completo(d) or os.path.isfile(d.parcial)
     return d.bajado > 0
 
 
@@ -39,8 +46,9 @@ def _seguido(d) -> int:
     return fin if d.segmentos else d.bajado
 
 
-def preparar(d) -> tuple[str, bool]:
-    """(ruta para abrir, si es una copia temporal que hay que borrar). Lanza RuntimeError si no hay qué mostrar."""
+def preparar(d, cancelar=None) -> tuple[str, bool]:
+    """(ruta para abrir, si es una copia temporal que hay que borrar). Lanza RuntimeError si no hay qué mostrar.
+    `cancelar` es un threading.Event que corta la copia."""
     if d.tipo == "torrent":
         elegidos = [(r, hecho) for r, _t, hecho in torrents.archivos(d) if extension(r) in MEDIOS | IMAGENES]
         if not elegidos and os.path.isdir(d.ruta):       # terminado y fuera de la sesión
@@ -53,7 +61,7 @@ def preparar(d) -> tuple[str, bool]:
         if not ruta:
             raise RuntimeError("Este torrent no tiene videos, audios ni imágenes, o todavía no bajó nada de ellos.")
         return ruta, False
-    if d.nombre and os.path.isfile(d.ruta):
+    if _completo(d):
         return d.ruta, False
     origen = d.ruta_parcial if d.tipo == "http" else d.parcial
     if not origen or not os.path.isfile(origen):
@@ -64,7 +72,11 @@ def preparar(d) -> tuple[str, bool]:
     ext = extension(d.nombre) if d.tipo == "http" else extension(origen.removesuffix(".part"))
     manejador, copia = tempfile.mkstemp(prefix="tdl_vista_", suffix=ext)
     with os.fdopen(manejador, "wb") as salida, open(origen, "rb") as entrada:
-        while cuanto > 0 and (bloque := entrada.read(min(cuanto, 1024 * 1024))):
+        while cuanto > 0 and not (cancelar and cancelar.is_set()) \
+                and (bloque := entrada.read(min(cuanto, 1024 * 1024))):
             salida.write(bloque)
             cuanto -= len(bloque)
+    if cancelar and cancelar.is_set():
+        os.remove(copia)
+        raise RuntimeError("Se canceló la vista previa.")
     return copia, True

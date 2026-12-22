@@ -128,7 +128,6 @@ def test_ventana_bandeja_y_reproductor(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     from ui.ventana import Ventana
-    from ui.vista_previa import DialogoVistaPrevia
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
     v = Ventana(Ajustes(carpeta_descargas=str(tmp_path), buscar_actualizaciones=False, vigilar_portapapeles=False))
@@ -143,13 +142,14 @@ def test_ventana_bandeja_y_reproductor(tmp_path, monkeypatch):
                     "-pix_fmt", "yuv420p", str(tmp_path / "v.mp4")], check=True)
     d = v.gestor.agregar("http://x/v.mp4", iniciar=False)
     d.nombre, d.estado, d.bajado = "v.mp4", "lista", 1
-    dialogo = DialogoVistaPrevia(d, v)
-    dialogo.show()
+    v._tick()
+    v.tabla.selectRow(0)
+    v._vista_previa()
+    r = v.detalle.reproductor
     limite = time.time() + 15
-    while dialogo.reproductor.position() < 300 and time.time() < limite:
+    while r.reproductor.position() < 300 and time.time() < limite:
         app.processEvents()
         time.sleep(0.01)
-    assert dialogo.reproductor.hasVideo() and dialogo.reproductor.position() >= 300, dialogo.imagen.text()
-    dialogo.reject()
+    assert r.reproductor.hasVideo() and r.reproductor.position() >= 300, r.imagen.text()
     v.cerrar_de_verdad()
     assert v._cerrada

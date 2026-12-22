@@ -62,6 +62,7 @@ class Ajustes:
     ventana_maximizada: bool = True
     columnas: dict = field(default_factory=dict)      # por lista: anchos, ocultas y si llenaban todo el ancho
     paneles: dict = field(default_factory=dict)       # tamaño y visibilidad de filtros y detalles
+    volumen_reproductor: int = 70                     # de 0 a 100; arranca siempre silenciado
 
     def __post_init__(self):
         if not self.carpeta_descargas:

@@ -7,12 +7,13 @@ el lugar para no perder la selección ni el desplazamiento.
 import os
 import time
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QScrollArea,
-                               QStackedWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+                               QScrollArea, QStackedWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from tdl import formato, red, torrents
+from tdl import formato, red, torrents, vista_previa
 from tdl.motor import BAJANDO, NOMBRES_ESTADO, PRIORIDADES
+from ui.columnas import Columnas
 from ui.tabla_descargas import detalles, estado_visible, tipo_visible
 
 MAXIMO_ARCHIVOS = 500
@@ -21,20 +22,14 @@ _CAMPOS = (("Estado", "Progreso", "Tamaño", "Bajado", "Velocidad", "Restante"),
            ("Agregada", "Carpeta", "Extraída en", "Link"))
 
 
-def lista(columnas: list[str], estirar: int = 0) -> QTreeWidget:
+def lista(columnas: list[str], clave: str, anchos: dict[int, int], nombre: int = 0) -> QTreeWidget:
     t = QTreeWidget()
     t.setHeaderLabels(columnas)
     t.setRootIsDecorated(False)
     t.setUniformRowHeights(True)
     t.setAlternatingRowColors(True)
     t.setSelectionMode(QAbstractItemView.SingleSelection)
-    cab = t.header()
-    cab.setStretchLastSection(False)
-    cab.setSectionResizeMode(QHeaderView.Interactive)
-    cab.setSectionResizeMode(estirar, QHeaderView.Stretch)
-    for c in range(len(columnas)):
-        if c != estirar:
-            cab.resizeSection(c, 110)
+    Columnas(t, clave, anchos, nombre, minimo=150)
     return t
 
 
@@ -78,8 +73,13 @@ def datos_generales(d) -> dict[str, str]:
 
 
 class PanelDetalles(QStackedWidget):
-    def __init__(self, parent=None):
+    vista_cambio = Signal(bool)         # se abrió o se soltó algo en el reproductor
+    pidio_vista = Signal()
+
+    def __init__(self, ajustes, parent=None):
         super().__init__(parent)
+        self.ajustes = ajustes
+        self.reproductor = None         # se crea con la primera vista previa: QtMultimedia tarda en cargar
         self.setObjectName("panelDetalles")
         self.descarga = None
         self._archivos_de = None
@@ -130,15 +130,35 @@ class PanelDetalles(QStackedWidget):
         rollo.setFrameShape(QScrollArea.NoFrame)
         rollo.setWidget(general)
 
-        self.archivos = lista(["Archivo", "Tamaño", "Bajado"])
-        self.pares = lista(["Dirección", "Programa", "Tiene", "Nos baja a", "Le subimos a"], 1)
+        self.archivos = lista(["Archivo", "Tamaño", "Bajado"], "detalle_archivos", {1: 110, 2: 90})
+        self.pares = lista(["Dirección", "Programa", "Tiene", "Nos baja a", "Le subimos a"], "detalle_pares",
+                           {0: 160, 2: 80, 3: 110, 4: 120}, nombre=1)
         self.solapas.addTab(rollo, "General")
         self.solapas.addTab(self.archivos, "Archivos")
         self.solapas.addTab(self.pares, "Pares")
+        self.zona_reproductor = QStackedWidget()
+        invitacion = QWidget()
+        li = QVBoxLayout(invitacion)
+        self.texto_vista = QLabel()
+        self.texto_vista.setObjectName("rotulo")
+        self.texto_vista.setAlignment(Qt.AlignCenter)
+        self.boton_vista = QPushButton("Vista previa")
+        self.boton_vista.clicked.connect(lambda _=False: self.pidio_vista.emit())
+        li.addStretch()
+        li.addWidget(self.texto_vista)
+        li.addWidget(self.boton_vista, 0, Qt.AlignHCenter)
+        li.addStretch()
+        self.hogar = QWidget()
+        QVBoxLayout(self.hogar).setContentsMargins(0, 0, 0, 0)
+        self.zona_reproductor.addWidget(invitacion)
+        self.zona_reproductor.addWidget(self.hogar)
+        self.solapas.addTab(self.zona_reproductor, "Reproductor")
         self.solapas.currentChanged.connect(lambda _i: self.refrescar())
 
     def mostrar_descarga(self, d) -> None:
         if d is not self.descarga:
+            if self.reproductor is not None and self.reproductor.d is not d:
+                self.soltar_vista()
             self.descarga, self._archivos_de = d, None
             self.archivos.clear()
             self.pares.clear()
@@ -147,7 +167,34 @@ class PanelDetalles(QStackedWidget):
             self.setCurrentIndex(0 if d is None else 1)
         self.refrescar()
 
+    def abrir_vista(self, d) -> None:
+        if self.reproductor is None:
+            from ui.vista_previa import Reproductor      # carga QtMultimedia recién acá
+            self.reproductor = Reproductor(self.ajustes, self.hogar)
+            self.hogar.layout().addWidget(self.reproductor)
+            self.reproductor.suelto.connect(self._vista_suelta)
+        self.mostrar_descarga(d)
+        self.solapas.setCurrentWidget(self.zona_reproductor)
+        self.zona_reproductor.setCurrentWidget(self.hogar)
+        self.vista_cambio.emit(True)
+        self.reproductor.abrir(d)
+        self.reproductor.setFocus()
+
+    def viendo(self):
+        """La descarga abierta en el reproductor, o None."""
+        return self.reproductor.d if self.reproductor is not None else None
+
+    def soltar_vista(self, final: bool = False) -> None:
+        if self.reproductor is not None:
+            self.reproductor.soltar(final)
+
+    def _vista_suelta(self) -> None:
+        self.zona_reproductor.setCurrentIndex(0)
+        self.vista_cambio.emit(False)
+
     def refrescar(self) -> None:
+        if self.reproductor is not None:
+            self.reproductor.actualizar()
         d = self.descarga
         if d is None or not self.isVisible():
             return
@@ -158,8 +205,13 @@ class PanelDetalles(QStackedWidget):
                 self._poner(self.valores[campo], texto or "—")
         elif solapa == 1:
             self._refrescar_archivos(d)
-        elif d.tipo == "torrent":
+        elif self.solapas.currentWidget() is self.pares and d.tipo == "torrent":
             llenar(self.pares, filas_de_pares(d))
+        elif self.solapas.currentWidget() is self.zona_reproductor:
+            puede = vista_previa.se_puede(d) and not d.moviendo
+            self.boton_vista.setVisible(puede)
+            self._poner(self.texto_vista, "Para verlo acá:" if puede else
+                        "No hay nada para ver: no es un video, audio ni imagen, o todavía no bajó nada.")
 
     @staticmethod
     def _poner(etiqueta: QLabel, texto: str) -> None:

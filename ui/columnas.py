@@ -1,41 +1,60 @@
 """
-Tiniebla Downloader - Columnas de las listas
+Tiniebla Downloader - Columnas de las tablas
 ============================================
-Todas se agrandan y achican con el mouse. De fábrica, la del nombre se queda con el espacio que sobra; y
-mientras las columnas llenen justo el ancho, lo siguen llenando al cambiar el tamaño de la ventana. Anchos y
-columnas escondidas se guardan en `Ajustes.columnas`. Clic derecho en el encabezado: esconder, mostrar y
-volver a lo de fábrica.
+Una línea por tabla: `Columnas(vista, "clave", {columna: ancho}, nombre=0)`.
+
+Todas las columnas se agrandan y achican con el mouse. De fábrica, la del «nombre» se queda con el espacio que
+sobra; y mientras las columnas llenen justo el ancho, lo siguen llenando al cambiar el tamaño. Cada tabla guarda
+sus anchos con su clave en `Ajustes.columnas`. Clic derecho en el encabezado: volver a lo de fábrica (y, donde
+`ocultables`, esconder y mostrar columnas).
 """
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QHeaderView, QMenu
+
+from tdl.config import Ajustes
 
 ANCHO_MINIMO = 40
 NOMBRE_MINIMO = 250
 MS_GUARDAR = 600
 
+_ajustes: Ajustes | None = None
+
+
+def usar(ajustes: Ajustes) -> None:
+    """Los ajustes de la app: la ventana los pasa una vez, así los diálogos guardan en el mismo lugar."""
+    global _ajustes
+    _ajustes = ajustes
+
 
 class Columnas(QObject):
-    def __init__(self, vista, cabecera: QHeaderView, ajustes, clave: str, fabrica: dict[int, int], nombre: int,
-                 rigidas: tuple = ()):
+    def __init__(self, vista, clave: str, fabrica: dict[int, int], nombre: int = 0, rigidas: tuple = (),
+                 minimo: int = NOMBRE_MINIMO, ocultables: bool = False):
         """`fabrica` = {columna: ancho} de todas menos la del nombre; las `rigidas` no se achican solas."""
         super().__init__(vista)
-        self.vista, self.cab, self.ajustes, self.clave = vista, cabecera, ajustes, clave
+        if _ajustes is None:
+            usar(Ajustes.cargar())
+        self.vista, self.ajustes, self.clave = vista, _ajustes, clave
+        self.cab: QHeaderView = vista.horizontalHeader() if hasattr(vista, "horizontalHeader") else vista.header()
         self.fabrica, self.nombre, self.rigidas = fabrica, nombre, rigidas
+        self.minimo, self.ocultables = minimo, ocultables
         self.de_fabrica = True      # nadie tocó los anchos: se reparten solos
         self.llenas = True          # suman justo el ancho visible
         self._acomodando = False
+        self._sin_guardar = False
         self._reloj = QTimer(self)
         self._reloj.setSingleShot(True)
         self._reloj.timeout.connect(self.guardar)
 
-        cabecera.setStretchLastSection(False)
-        cabecera.setMinimumSectionSize(ANCHO_MINIMO)
-        cabecera.setSectionResizeMode(QHeaderView.Interactive)
-        cabecera.setContextMenuPolicy(Qt.CustomContextMenu)
-        cabecera.customContextMenuRequested.connect(self._menu)
+        self.cab.setStretchLastSection(False)
+        self.cab.setMinimumSectionSize(ANCHO_MINIMO)
+        self.cab.setSectionResizeMode(QHeaderView.Interactive)
+        self.cab.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.cab.customContextMenuRequested.connect(self._menu)
         self._poner_fabrica()
         self._recuperar()
-        cabecera.sectionResized.connect(self._cambio_un_ancho)
+        self.cab.sectionResized.connect(self._cambio_un_ancho)
+        vista.setProperty("claveColumnas", clave)
+        vista.installEventFilter(self)
         vista.viewport().installEventFilter(self)
 
     # ─── Anchos ───────────────────────────────────────────────────────────────
@@ -58,7 +77,7 @@ class Columnas(QObject):
         for c in range(self.cab.count()):
             if c != self.nombre:
                 self._poner(c, self.fabrica.get(c, 100))
-        self._poner(self.nombre, NOMBRE_MINIMO)
+        self._poner(self.nombre, self.minimo)
 
     def acomodar(self) -> None:
         """Que el nombre absorba lo que sobra o falta. Si está de fábrica y no entra, se achican un poco todas."""
@@ -70,16 +89,18 @@ class Columnas(QObject):
             elasticas = [c for c in otras if c not in self.rigidas]
             fijo = sum(self.fabrica.get(c, 100) for c in otras if c in self.rigidas)
             pedido = sum(self.fabrica.get(c, 100) for c in elasticas)
-            factor = min(1.0, max(0.55, (ancho - NOMBRE_MINIMO - fijo) / max(pedido, 1)))
+            factor = min(1.0, max(0.55, (ancho - self.minimo - fijo) / max(pedido, 1)))
             for c in otras:
                 factor_c = 1.0 if c in self.rigidas else factor
                 self._poner(c, max(ANCHO_MINIMO, int(self.fabrica.get(c, 100) * factor_c)))
         resto = self._total() - self.cab.sectionSize(self.nombre)
-        self._poner(self.nombre, max(NOMBRE_MINIMO if self.de_fabrica else 120, ancho - resto))
+        self._poner(self.nombre, max(self.minimo if self.de_fabrica else min(120, self.minimo), ancho - resto))
 
     def eventFilter(self, origen, evento):
-        if evento.type() == QEvent.Resize:
+        if evento.type() == QEvent.Resize and origen is not self.vista:
             self.acomodar()
+        elif evento.type() == QEvent.Hide and self._sin_guardar:     # se cierra un diálogo antes del reloj
+            self.guardar()
         return False
 
     def _cambio_un_ancho(self, *_):
@@ -87,6 +108,7 @@ class Columnas(QObject):
             return
         self.de_fabrica = False
         self.llenas = abs(self._total() - self._ancho()) <= 2
+        self._sin_guardar = True
         self._reloj.start(MS_GUARDAR)
 
     def mostrar_columna(self, columna: int, ver: bool) -> None:
@@ -112,14 +134,15 @@ class Columnas(QObject):
 
     def _menu(self, punto):
         m = QMenu(self.vista)
-        for c in range(self.cab.count()):
-            titulo = self.cab.model().headerData(c, Qt.Horizontal)
-            a = m.addAction(str(titulo))
-            a.setCheckable(True)
-            a.setChecked(not self.cab.isSectionHidden(c))
-            a.setEnabled(c != self.nombre)
-            a.toggled.connect(lambda ver, c=c: self.mostrar_columna(c, ver))
-        m.addSeparator()
+        if self.ocultables:
+            for c in range(self.cab.count()):
+                titulo = self.cab.model().headerData(c, Qt.Horizontal)
+                a = m.addAction(str(titulo))
+                a.setCheckable(True)
+                a.setChecked(not self.cab.isSectionHidden(c))
+                a.setEnabled(c != self.nombre)
+                a.toggled.connect(lambda ver, c=c: self.mostrar_columna(c, ver))
+            m.addSeparator()
         m.addAction("Anchos de fábrica", self.restaurar)
         m.exec(self.cab.mapToGlobal(punto))
 
@@ -133,6 +156,7 @@ class Columnas(QObject):
 
     def guardar(self) -> None:
         self._reloj.stop()
+        self._sin_guardar = False
         nuevo = self.estado()
         if self.ajustes.columnas.get(self.clave) == nuevo:
             return
