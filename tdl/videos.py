@@ -260,7 +260,9 @@ def bajar(d, gestor, parar: threading.Event) -> None:
 
     opciones = {
         **opciones_base(ajustes), "format": formato, "format_sort": orden, "noplaylist": True, "continuedl": True,
-        "outtmpl": os.path.join(d.carpeta, f"%(title).150B [%(id)s]{_sufijo(o)}.%(ext)s"),
+        # La carpeta va aparte: en `outtmpl`, una llamada «%(id)s» se tomaría por plantilla
+        "paths": {"home": d.carpeta},
+        "outtmpl": f"%(title).150B [%(id)s]{_sufijo(o)}.%(ext)s",
         "windowsfilenames": True, "progress_hooks": [gancho],
     }
     if o["modo"] == "video" and o["contenedor"] != "auto":

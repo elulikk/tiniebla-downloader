@@ -95,3 +95,12 @@ def test_youtube_de_verdad(tmp_path, o, vcodec, acodec):
     videos.bajar(d, SimpleNamespace(ajustes=Ajustes()), threading.Event())
     m = videos.medir(d.ruta)
     assert (m["acodec"], m["vcodec"] if vcodec else "") == (acodec, vcodec), d.opciones
+
+
+def test_la_carpeta_no_es_plantilla(tmp_path):
+    """Una carpeta con % en el nombre se usa tal cual."""
+    import yt_dlp
+    carpeta = tmp_path / "raro %(id)s 100%"
+    carpeta.mkdir()
+    with yt_dlp.YoutubeDL({"paths": {"home": str(carpeta)}, "outtmpl": "%(title)s.%(ext)s", "quiet": True}) as y:
+        assert y.prepare_filename({"id": "x", "title": "hola", "ext": "mp4"}) == str(carpeta / "hola.mp4")

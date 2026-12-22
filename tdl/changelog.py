@@ -24,6 +24,21 @@ class Version:
 
 VERSIONES: tuple[Version, ...] = (
     Version(
+        numero="0.4.0",
+        fecha="22 de diciembre de 2026",
+        titulo="Con instalador",
+        resumen="Setup para Windows con todo adentro, ventana nueva, reproductor integrado y mover descargas de carpeta.",
+        cambios=(
+            ("nuevo", "Instalador para Windows: trae todo lo que necesita y no pide ser administrador."),
+            ("nuevo", "La copia instalada se actualiza sola, sin Git. Si algo falla, vuelve a la versión anterior."),
+            ("nuevo", "Clic derecho, «Mover a la carpeta…»: una descarga, varias o todas, terminadas o a medio bajar."),
+            ("nuevo", "Reproductor dentro de la ventana, con volumen y pantalla completa. Arranca silenciado."),
+            ("nuevo", "Panel de filtros por estado, tipo y etiqueta, y panel con los datos de la descarga elegida."),
+            ("mejora", "La ventana abre maximizada, con la ribbon más baja y la lista más compacta."),
+            ("mejora", "Las columnas de todas las tablas se pueden ajustar y recuerdan su ancho."),
+        ),
+    ),
+    Version(
         numero="0.3.0",
         fecha="22 de diciembre de 2026",
         titulo="A tu orden",

@@ -4,7 +4,7 @@ Gestor de descargas de **Tiniebla Studio** (San Martín de los Andes, Argentina)
 JDownloader 2 pero escrito de cero (no comparte código con él). Python + PySide6, con el estilo visual
 «ulik interface» de MAGNETO.
 
-## Qué hace (v0.3.0)
+## Qué hace (v0.4.0)
 
 - **Descargas HTTP/HTTPS** en cola, con varias conexiones por archivo, pausa/reanudación (también tras cerrar
   el programa), reintentos y límite de velocidad total.
@@ -15,14 +15,21 @@ JDownloader 2 pero escrito de cero (no comparte código con él). Python + PySid
 - **Torrents y magnet** con libtorrent, en la misma lista: elegir archivos, semillas, pares, ratio y siembra.
 - **Servidores con plugin**: Google Drive, Dropbox, MediaFire, MEGA, pixeldrain, GitHub, archive.org, SourceForge, FTP/FTPS
   e índices de carpetas. Se pueden sumar propios ([guía](docs/plugins.md)).
-- **Organizar**: prioridades, límite por descarga, bajar en orden, etiquetas y vista previa a medio bajar.
+- **Organizar**: prioridades, límite por descarga, bajar en orden, etiquetas y mover a otra carpeta.
+- **Reproductor** integrado, para ver también lo que está a medio bajar.
 - **Bandeja del sistema**: al cerrar la ventana sigue bajando; se sale con clic derecho.
 - **Auto-extracción** de .zip, .tar(.gz/.bz2/.xz), .7z (py7zr) y .rar (necesita 7-Zip).
-- **Se actualiza solo** estilo ERIK: busca cada 3 h en GitHub (`origin/main`), prepara la versión nueva sin
+- **Se actualiza solo** estilo ERIK: busca cada 3 h en GitHub (rama `main`), prepara la versión nueva sin
   cortar las descargas y muestra el botón «Actualizar Tiniebla Downloader» con progreso y novedades.
 - Acerca de, pestaña Novedades (changelog) y aviso en la bandeja cuando termina una descarga.
 
 ## Usar
+
+Con el instalador: `TinieblaDownloader-Setup-<versión>.exe`, en
+[Releases](https://github.com/elulikk/tiniebla-downloader/releases). Trae todo adentro. Se arma como explica
+[instalador/README.md](instalador/README.md).
+
+Desde el código (Python 3.11+):
 
 ```
 INSTALAR_DEPENDENCIAS.bat
