@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLab
 
 from ui import iconos, tema
 
-TAMANIO_ICONO = QSize(20, 20)
-ANCHO_BOTON, ALTO_BOTON = 54, 41
-ALTO_RIBBON = 85
+TAMANIO_ICONO = QSize(26, 26)
+ANCHO_BOTON, ALTO_BOTON = 70, 54
+ALTO_RIBBON = 106
 
 
 class Grupo(QWidget):
@@ -21,7 +21,7 @@ class Grupo(QWidget):
         self.setObjectName("grupoRibbon")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.fila = QHBoxLayout()
-        self.fila.setSpacing(2)
+        self.fila.setSpacing(3)
         rotulo = QLabel(titulo.upper())
         rotulo.setObjectName("rotuloGrupo")
         rotulo.setAlignment(Qt.AlignCenter)
@@ -52,7 +52,7 @@ class Grupo(QWidget):
         g = QGridLayout(caja)
         g.setContentsMargins(4, 0, 4, 0)
         g.setHorizontalSpacing(6)
-        g.setVerticalSpacing(2)
+        g.setVerticalSpacing(3)
         for c, columna in enumerate(columnas):
             for f, (texto, campo) in enumerate(columna):
                 if texto:

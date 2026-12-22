@@ -131,8 +131,8 @@ QToolTip {{ background: {TARJETA2}; color: {TEXTO2}; border: 1px solid rgba({ACE
 QFrame#lineaCabecera {{ background-color: rgba({SOMBRA}, 0.45); border-top: 1px solid rgba({VELO}, 0.08);
                         max-height: 2px; min-height: 2px; }}
 QLabel#logoTexto {{ color: {CIAN_LOGO}; background: transparent; }}
-QTabWidget#ribbon QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 0px 2px;
-    font-size: 8pt; color: {TEXTO2}; background: transparent; }}
+QTabWidget#ribbon QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 2px 4px;
+    font-size: 9pt; color: {TEXTO2}; background: transparent; }}
 QTabWidget#ribbon QToolButton:hover {{ background-color: rgba({VELO}, 0.08);
     border: 1px solid rgba({VELO}, 0.18); }}
 QTabWidget#ribbon QToolButton:pressed {{ background-color: rgba({VELO}, 0.15); }}
@@ -140,11 +140,11 @@ QTabWidget#ribbon QToolButton:checked {{ background-color: rgba({ACENTO}, 0.14);
     border: 1px solid rgba({ACENTO}, 0.45); color: {FUERTE}; }}
 QTabWidget#ribbon QToolButton:disabled {{ color: {APAGADO2}; }}
 QWidget#grupoRibbon {{ border: none; border-right: 1px solid rgba(128, 128, 128, 0.28); background: transparent; }}
-QLabel#rotuloGrupo {{ font-size: 6.5pt; font-weight: bold; color: {APAGADO}; background: transparent; }}
-QLabel#campoRibbon {{ font-size: 8.5pt; color: {APAGADO}; background: transparent; }}
+QLabel#rotuloGrupo {{ font-size: 7pt; font-weight: bold; color: {APAGADO}; background: transparent; }}
+QLabel#campoRibbon {{ font-size: 9pt; color: {APAGADO}; background: transparent; }}
 QTabWidget#ribbon QComboBox, QTabWidget#ribbon QSpinBox, QTabWidget#ribbon QDoubleSpinBox {{ padding: 0px 6px;
-    font-size: 8.5pt; min-height: 19px; max-height: 19px; }}
-QTabWidget#ribbon QCheckBox {{ font-size: 8.5pt; }}
+    font-size: 9pt; min-height: 23px; max-height: 23px; }}
+QTabWidget#ribbon QCheckBox {{ font-size: 9pt; }}
 QLabel#rotulo {{ color: {APAGADO}; font-size: 8.5pt; background: transparent; }}
 
 /* --- Barra de estado --- */
@@ -168,7 +168,7 @@ QPushButton:disabled {{ background-color: rgba({VELO}, 0.03); color: {APAGADO2};
 
 /* --- Pestañas estilo ribbon --- */
 QTabWidget#ribbon::pane {{ border: none; border-top: 1px solid {BORDE}; border-bottom: 1px solid {BORDE}; background: {TARJETA2}; top: -1px; }}
-QTabWidget#ribbon > QTabBar::tab {{ height: 24px; padding: 0px 16px; font-size: 9pt; font-weight: bold;
+QTabWidget#ribbon > QTabBar::tab {{ height: 28px; padding: 0px 18px; font-size: 9pt; font-weight: bold;
     color: {APAGADO}; background-color: transparent; border: 1px solid transparent;
     border-top: 3px solid transparent; margin-right: 3px; border-top-left-radius: 4px; border-top-right-radius: 4px; }}
 QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ color: {FUERTE}; background-color: rgba({VELO}, 0.08); }}
@@ -224,7 +224,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 QSplitter::handle {{ background: {BORDE}; }}
 QSplitter::handle:hover {{ background: rgba({ACENTO}, 0.35); }}
 QTreeWidget#panelFiltros {{ font-size: 9pt; }}
-QTreeWidget#panelFiltros::item {{ padding: 0px 4px; border: none; }}
+QTreeWidget#panelFiltros::item {{ padding: 3px 4px; border: none; }}
 QTreeWidget#panelFiltros::item:hover {{ background: rgba({VELO}, 0.07); }}
 QStackedWidget#panelDetalles {{ background: {TARJETA}; border: none; }}
 QTableView#listaPrincipal, QTreeView#listaPrincipal, QTreeWidget#panelFiltros {{ border: none; border-radius: 0; }}

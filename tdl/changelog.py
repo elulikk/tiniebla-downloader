@@ -30,7 +30,8 @@ VERSIONES: tuple[Version, ...] = (
         resumen="Tema claro, y una ventana sin espacio de más.",
         cambios=(
             ("nuevo", "Tema claro, oscuro o según Windows, en la pestaña «Programa». De fábrica sigue al de Windows."),
-            ("mejora", "Los paneles van pegados, sin márgenes ni marcos, y la ribbon es más baja."),
+            ("mejora", "Los paneles van pegados, sin huecos ni marcos entre ellos."),
+            ("mejora", "Botones de la ribbon y filtros más grandes, más fáciles de tocar."),
             ("mejora", "Sin descargas en la lista, el panel de detalles no ocupa lugar."),
         ),
     ),
