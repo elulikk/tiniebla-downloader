@@ -37,6 +37,10 @@ VERSIONES: tuple[Version, ...] = (
             ("nuevo", "La siembra se corta sola por ratio, por tiempo o por falta de actividad, y se ve con quién está "
                       "conectado cada torrent."),
             ("nuevo", "Interfaz tipo ribbon, con color y etiqueta para archivos, videos y torrents, y filtro por tipo."),
+            ("nuevo", "Google Drive, Dropbox, MediaFire, MEGA, pixeldrain, GitHub, archive.org, SourceForge, FTP e "
+                      "índices de carpetas; y podés sumar tus propios plugins."),
+            ("mejora", "Aguanta servidores difíciles: links que vencen, esperas, límites de conexiones, cortes y "
+                       "archivos que cambian a mitad de la descarga."),
             ("mejora", "Encuentra videos incrustados en páginas comunes, y baja HLS y DASH sueltos."),
         ),
     ),

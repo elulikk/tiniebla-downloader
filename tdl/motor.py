@@ -257,7 +257,8 @@ class Gestor:
 
     def iniciar_todo(self) -> None:
         for d in list(self.descargas):
-            self.iniciar(d)
+            if d.estado != LISTA:       # no pone a sembrar los torrents terminados
+                self.iniciar(d)
 
     def pausar_todo(self) -> None:
         for d in list(self.descargas):

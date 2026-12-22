@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDoub
 
 from tdl import formato, videos
 from tdl.config import APP_NOMBRE, APP_VERSION, CARPETA_ASSETS, ESTUDIO, ICONO, Ajustes
-from tdl.motor import BAJANDO, COLA, ERROR, LISTA, PAUSADA, Gestor
+from tdl.motor import BAJANDO, COLA, ERROR, ESPERA, LISTA, PAUSADA, Gestor
 from ui import tema
 from ui.bordes import Bordes
 from ui.dialogo_actualizar import DialogoActualizar, Vigia, reiniciar_app
@@ -307,7 +307,7 @@ class Ventana(QMainWindow):
         self.vacio.setText("No hay descargas de este tipo." if self.gestor.descargas else self._texto_vacio)
         self.tabla.setVisible(hay)
         self.vacio.setVisible(not hay)
-        cuenta = {e: 0 for e in (BAJANDO, COLA, PAUSADA, LISTA, ERROR)}
+        cuenta = {e: 0 for e in (BAJANDO, COLA, ESPERA, PAUSADA, LISTA, ERROR)}
         for d in self.gestor.descargas:
             if d.estado in cuenta:
                 cuenta[d.estado] += 1
@@ -317,7 +317,8 @@ class Ventana(QMainWindow):
         sube = f"   ↑ {formato.velocidad(subida)}" if subida > 1 else ""
         self.estado_izq.setText(
             f"↓ {formato.velocidad(vel)}{sube}   ·   {cuenta[BAJANDO]} bajando · {cuenta[COLA]} en cola · "
-            f"{cuenta[PAUSADA]} en pausa · {cuenta[LISTA]} terminadas" + (f" · {cuenta[ERROR]} con error"
+            + (f"{cuenta[ESPERA]} esperando · " if cuenta[ESPERA] else "") +
+                        f"{cuenta[PAUSADA]} en pausa · {cuenta[LISTA]} terminadas" + (f" · {cuenta[ERROR]} con error"
                                                                          if cuenta[ERROR] else ""))
         limite = f"{self.ajustes.limite_kbs} KB/s" if self.ajustes.limite_kbs else "sin límite"
         self.estado_der.setText(f"Límite: {limite}   ·   {self.ajustes.carpeta_descargas}")

@@ -13,6 +13,8 @@ JDownloader 2 pero escrito de cero (no comparte código con él). Python + PySid
 - **Videos** de YouTube y ~1800 sitios más con yt-dlp: resolución, códec de video (AV1, VP9, H.265, H.264), códec de
   audio (Opus, AAC, MP3) y contenedor a elección, o la pista exacta. Convierte con ffmpeg si hace falta.
 - **Torrents y magnet** con libtorrent, en la misma lista: elegir archivos, semillas, pares, ratio y siembra.
+- **Servidores con plugin**: Google Drive, Dropbox, MediaFire, MEGA, pixeldrain, GitHub, archive.org, SourceForge, FTP/FTPS
+  e índices de carpetas. Se pueden sumar propios ([guía](docs/plugins.md)).
 - **Auto-extracción** de .zip, .tar(.gz/.bz2/.xz), .7z (py7zr) y .rar (necesita 7-Zip).
 - **Se actualiza solo** estilo ERIK: busca cada 3 h en GitHub (`origin/main`), prepara la versión nueva sin
   cortar las descargas y muestra el botón «Actualizar Tiniebla Downloader» con progreso y novedades.

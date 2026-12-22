@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLab
                                QPlainTextEdit, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
-from tdl import formato, linkgrabber, videos
+from tdl import formato, linkgrabber, red, videos
 from tdl.linkgrabber import Enlace
 from ui import iconos, tema
 from ui.elegir import DialogoArchivos, DialogoFormato
@@ -111,7 +111,8 @@ class PestaniaGrabber(QWidget):
         nuevos = [u for u in links if u not in self._vistos]
         for url in nuevos:
             self._vistos.add(url)
-            item = QTreeWidgetItem([linkgrabber.red.nombre_desde_url(url) or url, "", "", "", "Revisando…", url])
+            item = QTreeWidgetItem([linkgrabber.red.nombre_desde_url(url) or red.ocultar_clave(url), "", "", "", "Revisando…",
+                                    red.ocultar_clave(url)])
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(C_NOMBRE, Qt.Unchecked)
             item.setForeground(C_ESTADO, QBrush(QColor(tema.APAGADO)))
@@ -141,15 +142,16 @@ class PestaniaGrabber(QWidget):
         estado = {"ok": "En línea", "caido": "Caído"}.get(e.estado, e.estado)
         if e.detalle:
             estado = f"{estado} · {e.detalle}"
-        item = QTreeWidgetItem([e.nombre or e.url, NOMBRES_TIPO.get(e.tipo, e.tipo), self._formato(e),
-                                formato.tamanio(e.tamanio) if e.tamanio else "", estado, e.url])
+        item = QTreeWidgetItem([red.ocultar_clave(e.nombre or e.url), NOMBRES_TIPO.get(e.tipo, e.tipo), self._formato(e),
+                                formato.tamanio(e.tamanio) if e.tamanio else "", red.ocultar_clave(estado),
+                                red.ocultar_clave(e.url)])
         color = tema.COLOR_TIPO.get(e.tipo, tema.APAGADO)
         item.setIcon(C_TIPO, QIcon(iconos.pixmap({"http": "archivo"}.get(e.tipo, e.tipo), color, 16)))
         item.setForeground(C_TIPO, QBrush(QColor(color)))
         item.setData(C_NOMBRE, Qt.UserRole, e)
         item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
         item.setCheckState(C_NOMBRE, Qt.Checked if e.estado == "ok" else Qt.Unchecked)
-        item.setToolTip(C_NOMBRE, e.url)
+        item.setToolTip(C_NOMBRE, red.ocultar_clave(e.url))
         item.setForeground(C_ESTADO, QBrush(QColor(tema.VERDE if e.estado == "ok" else tema.ROJO)))
         for c in (C_TAMANIO, C_FORMATO, C_URL):
             item.setForeground(c, QBrush(QColor(tema.APAGADO)))

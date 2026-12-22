@@ -1,7 +1,7 @@
 # Roadmap
 
 ## 0.2.0 (en curso)
-- [ ] Plugins de servidores y motor que aguanta servidores difíciles.
+- [x] Plugins de servidores y motor que aguanta servidores difíciles.
 - [x] Elegir resolución, códec de video, códec de audio y contenedor.
 - [x] Torrents y magnet en la misma lista.
 - [x] Interfaz tipo ribbon.

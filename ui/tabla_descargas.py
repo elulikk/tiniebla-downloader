@@ -10,7 +10,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
-from tdl import formato, plugins, videos
+from tdl import formato, plugins, red, videos
 from tdl.motor import BAJANDO, EXTRAYENDO, LISTA, NOMBRES_ESTADO, Gestor
 from ui import iconos, tema
 
@@ -93,7 +93,7 @@ class ModeloDescargas(QAbstractTableModel):
                 return QBrush(QColor(tema.COLOR_ESTADO.get(estado_visible(d), tema.TEXTO)))
             return None if col == COL_NOMBRE else QBrush(QColor(tema.APAGADO))
         if rol == Qt.ToolTipRole:
-            return "\n".join(p for p in (d.nombre, d.url[:300], f"Carpeta: {d.carpeta}", detalles(d), d.detalle) if p)
+            return "\n".join(p for p in (d.nombre, red.ocultar_clave(d.url)[:300], f"Carpeta: {d.carpeta}", detalles(d), d.detalle) if p)
         if rol == Qt.TextAlignmentRole and col in (COL_TAMANIO, COL_VELOCIDAD, COL_RESTANTE):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if rol == Qt.UserRole:
@@ -105,7 +105,7 @@ class ModeloDescargas(QAbstractTableModel):
         if col == COL_TIPO:
             return tipo_visible(d)
         if col == COL_NOMBRE:
-            return d.nombre or d.url
+            return d.nombre or red.ocultar_clave(d.url)
         if col == COL_DETALLES:
             return detalles(d)
         if col == COL_TAMANIO:
