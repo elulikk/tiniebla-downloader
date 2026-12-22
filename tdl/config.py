@@ -6,7 +6,7 @@ La carpeta de datos se puede cambiar con la variable TDL_DATA_DIR (la usan las p
 """
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 
 APP_NOMBRE = "Tiniebla Downloader"
 APP_VERSION = "0.3.0"
@@ -65,6 +65,11 @@ class Ajustes:
     abrir_en_bandeja: bool = False
     aviso_bandeja: bool = False       # ya se explicó que sigue en la bandeja
     buscar_actualizaciones: bool = True
+    # Cómo quedó la ventana (lo escribe la interfaz)
+    ventana_maximizada: bool = True
+    columnas: dict = field(default_factory=dict)      # por lista: anchos, ocultas y si llenaban todo el ancho
+    paneles: dict = field(default_factory=dict)       # tamaño y visibilidad de filtros y detalles
+    volumen_reproductor: int = 70                     # de 0 a 100; arranca siempre silenciado
 
     def __post_init__(self):
         if not self.carpeta_descargas:

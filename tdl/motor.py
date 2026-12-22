@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 import requests
 
-from tdl import extractor, formato, plugins, red
+from tdl import extractor, formato, mover, plugins, red
 from tdl.config import Ajustes, carpeta_datos
 from tdl.plugins.base import EsperarServidor
 
@@ -72,16 +72,28 @@ class Descarga:
     limite_kbs: int = 0                # límite propio, además del general; 0 = sin límite
     secuencial: bool = False           # de principio a fin, para ir viendo lo que baja
     etiquetas: list = field(default_factory=list)
+    parciales: list = field(default_factory=list)   # nombres de lo que va escribiendo yt-dlp (para poder moverlo)
+    mudanza: dict = field(default_factory=dict)     # lo que se estaba moviendo, por si se corta (tdl/mover.py)
     agregada: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     # Solo en memoria
     velocidad: float = field(default=0.0, compare=False)
     progreso_extraccion: float = field(default=0.0, compare=False)
     parcial: str = field(default="", compare=False)     # el archivo a medio bajar de un video
+    moviendo: str = field(default="", compare=False)    # «», «pendiente» o «moviendo»
+    avance_mover: float = field(default=0.0, compare=False)     # de 0 a 1; -1 si no se sabe
 
     PERSISTENTES = ("url", "carpeta", "nombre", "tipo", "paquete", "estado", "detalle", "tamanio", "bajado",
                     "segmentos", "acepta_rangos", "extraida_en", "plugin", "opciones", "agregada", "id",
-                    "firma", "espera_hasta", "motivo_espera", "prioridad", "limite_kbs", "secuencial", "etiquetas")
+                    "firma", "espera_hasta", "motivo_espera", "prioridad", "limite_kbs", "secuencial", "etiquetas",
+                    "parciales", "mudanza")
+
+    def __setattr__(self, campo, valor):
+        super().__setattr__(campo, valor)
+        if campo == "parcial" and valor:        # yt-dlp lo va cambiando: se recuerdan todos
+            nombre = os.path.basename(valor)
+            if nombre not in self.parciales:
+                self.parciales = [*self.parciales, nombre]
 
     @property
     def ruta(self) -> str:
@@ -154,6 +166,8 @@ class Gestor:
         self._medicion: dict[str, tuple[float, int]] = {}
         self._ultimo_guardado = 0.0
         self._cambios = True
+        self._candado_disco = threading.Lock()
+        self.mudanza: mover.Mudanza | None = None    # la última que se pidió
         self.al_terminar = None     # callback(descarga) cuando una termina bien (para avisos)
         self.cargar()
 
@@ -176,17 +190,20 @@ class Gestor:
                 continue
             if descarga.estado in ACTIVOS:      # se cerró el programa mientras bajaba: sigue al abrir
                 descarga.estado = COLA
+            if descarga.mudanza:                # se cortó en la mitad de una mudanza
+                mover.recuperar(descarga)
             self.descargas.append(descarga)
 
     def guardar(self) -> None:
-        with self._candado:
-            datos = {"descargas": [d.a_dict() for d in self.descargas]}
-        temporal = self.ruta_estado() + ".tmp"
-        with open(temporal, "w", encoding="utf-8") as f:
-            json.dump(datos, f, ensure_ascii=False)
-        os.replace(temporal, self.ruta_estado())
-        self._ultimo_guardado = time.monotonic()
-        self._cambios = False
+        with self._candado_disco:           # guardan el reloj y el hilo que mueve
+            with self._candado:
+                datos = {"descargas": [d.a_dict() for d in self.descargas]}
+            temporal = self.ruta_estado() + ".tmp"
+            with open(temporal, "w", encoding="utf-8") as f:
+                json.dump(datos, f, ensure_ascii=False)
+            os.replace(temporal, self.ruta_estado())
+            self._ultimo_guardado = time.monotonic()
+            self._cambios = False
 
     def marcar_cambio(self) -> None:
         self._cambios = True
@@ -232,7 +249,10 @@ class Gestor:
 
     def reintentar(self, d: Descarga) -> None:
         """Empieza de cero (borra lo bajado)."""
+        if d.moviendo == "moviendo":
+            return
         self._detener(d, esperar=True)
+        d.parciales = []
         if d.tipo == "http":
             _borrar(d.ruta_parcial)
             d.segmentos, d.bajado, d.firma = [], 0, {}
@@ -261,7 +281,10 @@ class Gestor:
             propio.kbs = d.limite_kbs
             propio.consumir(cantidad)
 
-    def quitar(self, d: Descarga, borrar_archivos: bool = False) -> None:
+    def quitar(self, d: Descarga, borrar_archivos: bool = False) -> bool:
+        """False si no se puede ahora porque se está moviendo."""
+        if d.moviendo == "moviendo":
+            return False
         self._detener(d, esperar=True)
         with self._candado:
             if d in self.descargas:
@@ -269,16 +292,30 @@ class Gestor:
         if d.tipo == "torrent":
             self._torrents().quitar(d, self.ajustes, borrar_archivos)
             self.marcar_cambio()
-            return
+            return True
         if d.tipo == "http":
             _borrar(d.ruta_parcial)
         if borrar_archivos and d.nombre:
             _borrar(d.ruta)
         self.marcar_cambio()
+        return True
+
+    def mover(self, descargas: list, destino: str) -> "mover.Mudanza | None":
+        """Empieza a mover en otro hilo. None si ya hay una mudanza en curso."""
+        if self.mudanza and not self.mudanza.lista.is_set():
+            return None
+        self.mudanza = mover.Mudanza(self, descargas, destino)
+        self.mudanza.empezar()
+        return self.mudanza
+
+    def corriendo(self, d: Descarga) -> bool:
+        hilo = self._hilos.get(d.id)
+        return bool(hilo and hilo.is_alive())
 
     def quitar_terminadas(self) -> int:
         with self._candado:
-            listas = [d for d in self.descargas if d.estado == LISTA and not d.opciones.get("sembrar")]
+            listas = [d for d in self.descargas if d.estado == LISTA and not d.opciones.get("sembrar")
+                      and not d.moviendo]
             for d in listas:
                 self.descargas.remove(d)
         self.marcar_cambio()
@@ -303,6 +340,9 @@ class Gestor:
 
     def cerrar(self) -> None:
         """Al salir: corta los hilos sin marcar las descargas como pausadas (siguen al volver a abrir)."""
+        if self.mudanza:            # la que se está copiando vuelve atrás; un torrent se espera
+            self.mudanza.cancelar()
+            self.mudanza.esperar()
         corriendo = [d for d in self.descargas if d.estado in ACTIVOS]
         for d in corriendo:
             evento = self._parar.get(d.id)
@@ -344,8 +384,8 @@ class Gestor:
         self._cuidar_esperas()
         self._repartir()
         if self._hay_torrents():
-            self._torrents().cuidar([d for d in self.descargas if d.tipo == "torrent" and d.estado == LISTA],
-                                    self.ajustes)
+            self._torrents().cuidar([d for d in self.descargas if d.tipo == "torrent" and d.estado == LISTA
+                                     and d.moviendo != "moviendo"], self.ajustes)
         if self._cambios or (any(d.estado == BAJANDO for d in self.descargas)
                              and ahora - self._ultimo_guardado > SEGUNDOS_ENTRE_GUARDADOS):
             try:
@@ -376,7 +416,7 @@ class Gestor:
                 if d.id in self._hilos:
                     libres[d.tipo == "torrent"] -= 1
             for d in sorted(self.descargas, key=lambda d: -d.prioridad):     # a igual prioridad, el orden de la lista
-                if d.estado == COLA and d.id not in self._hilos and libres[d.tipo == "torrent"] > 0:
+                if d.estado == COLA and d.id not in self._hilos and not d.moviendo and libres[d.tipo == "torrent"] > 0:
                     self._arrancar(d)
                     libres[d.tipo == "torrent"] -= 1
 
@@ -398,8 +438,8 @@ class Gestor:
                 if hilo:
                     hilo.join(15)
 
-    def _nombres_ocupados(self, carpeta: str) -> set:
-        return {d.nombre.lower() for d in self.descargas if d.nombre and os.path.normcase(d.carpeta)
+    def _nombres_ocupados(self, carpeta: str, salvo: Descarga | None = None) -> set:
+        return {d.nombre.lower() for d in self.descargas if d is not salvo and d.nombre and os.path.normcase(d.carpeta)
                 == os.path.normcase(carpeta) and d.estado != LISTA}
 
     # ─── Hilo de cada descarga ────────────────────────────────────────────────

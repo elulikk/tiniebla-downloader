@@ -22,6 +22,8 @@ MAX_TORRENT = 20 * 1024 * 1024
 _sesion = None
 _candado = threading.RLock()
 _manejadores: dict = {}      # id de la descarga → torrent_handle
+_retomar: list = []          # avisos de «guardá por dónde iba» todavía sin atender
+_movidos: dict = {}          # id de la descarga → "" si ya se movió, o el error
 
 
 def disponible() -> str:
@@ -194,31 +196,77 @@ def _anotar(d, st) -> None:
                           "ratio": subido / st.total_wanted if st.total_wanted else 0.0}
 
 
+def _atender(milisegundos: int) -> None:
+    """El único que lee los avisos de libtorrent: se leen una sola vez y hay varios esperándolos."""
+    import libtorrent as lt
+    _sesion.wait_for_alert(milisegundos)
+    for a in _sesion.pop_alerts():
+        if isinstance(a, (lt.save_resume_data_alert, lt.save_resume_data_failed_alert)):
+            i = next((i for i, h in _manejadores.items() if h == a.handle), None)
+            if isinstance(a, lt.save_resume_data_alert):
+                _retomar.append((i, lt.write_resume_data_buf(a.params)))
+            else:
+                _retomar.append((i, None))
+        elif isinstance(a, (lt.storage_moved_alert, lt.storage_moved_failed_alert)):
+            i = next((i for i, h in _manejadores.items() if h == a.handle), None)
+            _movidos[i] = a.message() if isinstance(a, lt.storage_moved_failed_alert) else ""
+
+
 def _guardar(ids: list[str], segundos: float = 4) -> None:
     """Guarda por dónde iba cada uno, para no verificar todo al volver a abrir."""
     import libtorrent as lt
     with _candado:
-        faltan = {}
+        faltan = set()
         for i in ids:
             h = _manejadores.get(i)
             if h is not None and h.is_valid() and h.status().has_metadata:
                 h.save_resume_data(lt.torrent_handle.save_info_dict)
-                faltan[i] = h
+                faltan.add(i)
         limite = time.monotonic() + segundos
         while faltan and time.monotonic() < limite:
-            _sesion.wait_for_alert(200)
-            for a in _sesion.pop_alerts():
-                if not isinstance(a, (lt.save_resume_data_alert, lt.save_resume_data_failed_alert)):
-                    continue
-                i = next((i for i, h in faltan.items() if h == a.handle), None)
+            _atender(200)
+            while _retomar:
+                i, datos = _retomar.pop(0)
                 if i is None:
                     continue
-                faltan.pop(i)
-                if isinstance(a, lt.save_resume_data_alert):
+                faltan.discard(i)
+                if datos is not None:
                     ruta = os.path.join(_carpeta(), f"{i}.resume")
                     with open(ruta + ".tmp", "wb") as f:
-                        f.write(lt.write_resume_data_buf(a.params))
+                        f.write(datos)
                     os.replace(ruta + ".tmp", ruta)
+
+
+def cargado(d) -> bool:
+    h = _manejadores.get(d.id)
+    return h is not None and h.is_valid()
+
+
+def mover(d, destino: str, ajustes: Ajustes) -> None:
+    """`move_storage` de libtorrent, esperando a que termine. El torrent sigue bajando o sembrando."""
+    import libtorrent as lt
+    if disponible():
+        raise RuntimeError(disponible())
+    with _candado:
+        h = _manejadores[d.id] if cargado(d) else _poner(d, ajustes, arrancar=False)
+        _movidos.pop(d.id, None)
+        h.move_storage(destino, lt.move_flags_t.fail_if_exist)
+    while True:
+        with _candado:
+            if _sesion is None or not h.is_valid():
+                raise RuntimeError("se cerró el torrent mientras se movía")
+            _atender(100)
+            resultado = _movidos.pop(d.id, None)
+        if resultado is not None:
+            break
+        time.sleep(0.05)
+    if resultado:
+        raise RuntimeError(f"libtorrent no pudo moverlo: {resultado}")
+
+
+def guardar_retomar(d) -> None:
+    """Para que al volver a abrir lo busque en la carpeta nueva."""
+    _guardar([d.id])
 
 
 # ─── Lo que usa el motor ──────────────────────────────────────────────────────
