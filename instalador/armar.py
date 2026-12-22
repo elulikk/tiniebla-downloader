@@ -45,10 +45,11 @@ DESCARGAS = {
         "https://files.pythonhosted.org/packages/81/58/"
         "267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl",
         "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"),
-    # La compilación de gyan.dev, una de las que enlaza ffmpeg.org
-    f"ffmpeg-{FFMPEG}-essentials_build.zip": (
-        f"https://github.com/GyanD/codexffmpeg/releases/download/{FFMPEG}/ffmpeg-{FFMPEG}-essentials_build.zip",
-        "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"),
+    # La compilación de gyan.dev, una de las que enlaza ffmpeg.org. La completa porque la «essentials» no trae
+    # libsvtav1 (convertir a AV1); la compartida para no cargar dos veces las mismas librerías.
+    f"ffmpeg-{FFMPEG}-full_build-shared.zip": (
+        f"https://github.com/GyanD/codexffmpeg/releases/download/{FFMPEG}/ffmpeg-{FFMPEG}-full_build-shared.zip",
+        "d010a19b78d5eae62dca8d4c7f195acd56dae8ed6fb85f72821edd9437da2898"),
     f"qjs-v{QUICKJS}-windows-x86_64.exe": (
         f"https://github.com/quickjs-ng/quickjs/releases/download/v{QUICKJS}/qjs-windows-x86_64.exe",
         "ff03398d74ea6e6bd3a8e58058f7003225abcac229d7d57775b7aaae812a49c7"),
@@ -60,8 +61,12 @@ DESCARGAS = {
 # Del código no va al instalador
 FUERA_DEL_CODIGO = ("tests/", "instalador/", ".claude/", ".git", "pytest.ini")
 
+# Los que pide tdl/videos.py al convertir
+CODIFICADORES = ("libsvtav1", "libvpx-vp9", "libx265", "libx264", "libopus", "libmp3lame")
+
 # PySide6: lo que la app usa. Todo lo demás se saca.
-MODULOS_QT = ("QtCore", "QtGui", "QtWidgets", "QtSvg", "QtMultimedia", "QtMultimediaWidgets")
+MODULOS_QT = ("QtCore", "QtGui", "QtWidgets", "QtSvg", "QtMultimedia", "QtMultimediaWidgets",
+              "QtNetwork")                 # QtNetwork lo pide QtMultimedia
 PLUGINS_QT = {
     "platforms": ("qwindows.dll", "qoffscreen.dll"),
     "styles": None,                       # None = todos
@@ -263,6 +268,14 @@ def revisar_dll(python: Path) -> None:
     decir("Todas las DLL que se piden están")
 
 
+def probar_importaciones(exe: Path) -> None:
+    """Lo mismo que prueba el instalador, más todo lo que la app importa de Qt."""
+    decir("Probando que el Python armado importe todo")
+    correr(exe, "-B", "-c", "from PySide6 import QtCore, QtGui, QtWidgets, QtSvg, QtMultimedia, "
+                            "QtMultimediaWidgets; import libtorrent, curl_cffi, py7zr, yt_dlp, requests; "
+                            "from Cryptodome.Cipher import AES", env=entorno_limpio())
+
+
 def limpiar_python(python: Path) -> None:
     # Los .exe de Scripts guardan la ruta de esta PC: no sirven instalados
     shutil.rmtree(python / "Scripts", ignore_errors=True)
@@ -277,14 +290,21 @@ def armar_herramientas(destino: Path) -> None:
     destino.mkdir()
     quiero = {"ffmpeg.exe": "ffmpeg.exe", "ffprobe.exe": "ffprobe.exe",
               "LICENSE": "ffmpeg-LICENSE.txt", "README.txt": "ffmpeg-README.txt"}
-    with zipfile.ZipFile(bajar(f"ffmpeg-{FFMPEG}-essentials_build.zip")) as z:
+    with zipfile.ZipFile(bajar(f"ffmpeg-{FFMPEG}-full_build-shared.zip")) as z:
         for miembro in z.namelist():
             nombre = miembro.rsplit("/", 1)[-1]
+            if nombre.endswith(".dll"):
+                quiero[nombre] = nombre
             if nombre in quiero:
                 with z.open(miembro) as origen, open(destino / quiero.pop(nombre), "wb") as f:
                     shutil.copyfileobj(origen, f, 1 << 20)
     if quiero:
         sys.exit(f"En el zip de ffmpeg faltan: {', '.join(quiero)}")
+    codificadores = subprocess.run([str(destino / "ffmpeg.exe"), "-hide_banner", "-encoders"],
+                                   capture_output=True, text=True, check=True).stdout
+    faltan = [c for c in CODIFICADORES if c not in codificadores]
+    if faltan:
+        sys.exit(f"A este ffmpeg le faltan codificadores que la app usa: {', '.join(faltan)}")
     shutil.copyfile(bajar(f"qjs-v{QUICKJS}-windows-x86_64.exe"), destino / "qjs.exe")
     shutil.copyfile(bajar(f"quickjs-ng-v{QUICKJS}-LICENSE.txt"), destino / "quickjs-ng-LICENSE.txt")
 
@@ -336,7 +356,9 @@ def armar() -> None:
         achicar_qt(sitio)
         copiar_visual_c(arbol / "python")
         revisar_dll(arbol / "python")
+        probar_importaciones(exe)
         armar_herramientas(arbol / "herramientas")
+        revisar_dll(arbol / "herramientas")
         decir("Imágenes del instalador (con el Python recién armado)")
         correr(exe, "-B", AQUI / "dibujos.py", dibujos, RAIZ / "assets", version, env=entorno_limpio())
         limpiar_python(arbol / "python")

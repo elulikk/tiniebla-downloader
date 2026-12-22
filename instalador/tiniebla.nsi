@@ -29,9 +29,8 @@ OutFile "${SALIDA}"
 InstallDir "$LOCALAPPDATA\Programs\${NOMBRE}"
 InstallDirRegKey HKCU "${DESINST}" "InstallLocation"
 RequestExecutionLevel user
-; 128 MB de diccionario: ffmpeg y ffprobe son casi iguales y así el segundo casi no pesa
 SetCompressor /SOLID lzma
-SetCompressorDictSize 128
+SetCompressorDictSize 64
 SetFont "Segoe UI" 9
 BrandingText "Tiniebla Studio · San Martín de los Andes, Argentina"
 ShowInstDetails nevershow
@@ -107,6 +106,19 @@ UninstPage custom un.PaginaDatos un.LeerDatos
 !insertmacro MUI_LANGUAGE "SpanishInternational"
 
 ; ── Comunes a instalar y desinstalar ───────────────────────────────────────────
+; Un programa abierto no se deja escribir: así se sabe sin cerrarle nada a nadie.
+!macro Libre archivo
+  ${If} ${FileExists} "$INSTDIR\${archivo}"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${archivo}" a
+    ${If} ${Errors}
+      StrCpy $1 "1"
+    ${Else}
+      FileClose $0
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro Comunes un
 ; Las imágenes salen en cuatro tamaños: se usa el de la escala de Windows, sin estirar
 Function ${un}Vestir
@@ -137,11 +149,17 @@ FunctionEnd
 
 Function ${un}VestirBienvenida
   ${NSD_SetImage} $mui.WelcomePage.Image "$PLUGINSDIR\panel-$Escala.bmp" $0
+  GetDlgItem $0 $HWNDPARENT 1045
+  ShowWindow $0 0 ; las rayas grabadas de Windows se ven blancas sobre el fondo oscuro
 FunctionEnd
 
 Function ${un}VestirAvance
   FindWindow $0 "#32770" "" $HWNDPARENT
   SetCtlColors $0 "${TEXTO}" "${FONDO}"
+  GetDlgItem $1 $HWNDPARENT 1035
+  ShowWindow $1 0
+  GetDlgItem $1 $HWNDPARENT 1036
+  ShowWindow $1 0
   GetDlgItem $1 $0 1016
   ShowWindow $1 0
   GetDlgItem $1 $0 1027
@@ -154,18 +172,6 @@ Function ${un}VestirAvance
   SendMessage $1 0x2001 0 0x002B221E
 FunctionEnd
 
-; Un programa abierto no se deja escribir: así se sabe sin cerrarle nada a nadie.
-!macro Libre archivo
-  ${If} ${FileExists} "$INSTDIR\${archivo}"
-    ClearErrors
-    FileOpen $0 "$INSTDIR\${archivo}" a
-    ${If} ${Errors}
-      StrCpy $1 "1"
-    ${Else}
-      FileClose $0
-    ${EndIf}
-  ${EndIf}
-!macroend
 
 Function ${un}EsperarCierre
   otra:
@@ -201,6 +207,8 @@ FunctionEnd
 
 ; ── Instalar ───────────────────────────────────────────────────────────────────
 Function VestirFinal
+  GetDlgItem $0 $HWNDPARENT 1045
+  ShowWindow $0 0
   ${NSD_SetImage} $mui.FinishPage.Image "$PLUGINSDIR\panel-$Escala.bmp" $0
   ; con el tema de Windows la casilla ignora el color del texto
   System::Call 'uxtheme::SetWindowTheme(p $mui.FinishPage.Run, w " ", w " ")'
@@ -260,6 +268,15 @@ FunctionEnd
   RMDir /r "$INSTDIR\herramientas.${sufijo}"
 !macroend
 
+; En «Aplicaciones instaladas»; con /PRUEBA, a un .ini para no tocar el registro
+!macro Ficha tipo nombre valor
+  ${If} $Prueba == ""
+    Write${tipo} HKCU "${DESINST}" "${nombre}" `${valor}`
+  ${Else}
+    WriteINIStr "$Prueba\registro.ini" "ficha" "${nombre}" `${valor}`
+  ${EndIf}
+!macroend
+
 Section "${NOMBRE}"
   ; Si hay carpetas con esos nombres y no son nuestras, no se toca nada
   ${IfNot} ${FileExists} "$INSTDIR\app\tdl\config.py"
@@ -293,7 +310,7 @@ Section "${NOMBRE}"
     Goto mal
   ${EndIf}
   DetailPrint "Probando que arranque…"
-  nsExec::Exec /TIMEOUT=300000 '"$INSTDIR\python.nueva\python.exe" -B -c "import PySide6.QtWidgets, PySide6.QtMultimedia, libtorrent, curl_cffi, py7zr, yt_dlp, Cryptodome.Cipher.AES"'
+  nsExec::Exec /TIMEOUT=300000 '"$INSTDIR\python.nueva\python.exe" -B -c "import PySide6.QtWidgets, PySide6.QtSvg, PySide6.QtMultimediaWidgets, libtorrent, curl_cffi, py7zr, yt_dlp, Cryptodome.Cipher.AES"'
   Pop $0
   ${If} $0 != 0
     StrCpy $Motivo "${NOMBRE} no arranca en esta PC (código $0)."
@@ -326,13 +343,6 @@ Section "${NOMBRE}"
   CreateShortCut "$3\${NOMBRE}.lnk" "$INSTDIR\python\pythonw.exe" '"$INSTDIR\app\main.py"' "$INSTDIR\app\assets\icono.ico" 0 SW_SHOWNORMAL "" "Gestor de descargas de Tiniebla Studio"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $5
 
-!macro Ficha tipo nombre valor
-  ${If} $Prueba == ""
-    Write${tipo} HKCU "${DESINST}" "${nombre}" ${valor}
-  ${Else}
-    WriteINIStr "$Prueba\registro.ini" "ficha" "${nombre}" ${valor}
-  ${EndIf}
-!macroend
   !insertmacro Ficha RegStr "DisplayName" "${NOMBRE}"
   !insertmacro Ficha RegStr "DisplayVersion" "${VERSION}"
   !insertmacro Ficha RegStr "Publisher" "Tiniebla Studio"
@@ -372,6 +382,10 @@ Function un.PaginaDatos
   nsDialogs::Create 1018
   Pop $0
   SetCtlColors $0 "${TEXTO}" "${FONDO}"
+  GetDlgItem $1 $HWNDPARENT 1035
+  ShowWindow $1 0
+  GetDlgItem $1 $HWNDPARENT 1036
+  ShowWindow $1 0
   ${NSD_CreateLabel} 0 0 100% 48u "Los ajustes y la lista de descargas están en:$\r$\n$Datos$\r$\n$\r$\nSi volvés a instalar, ${NOMBRE} los encuentra ahí."
   Pop $0
   SetCtlColors $0 "${TEXTO}" "${FONDO}"
@@ -393,6 +407,8 @@ Function un.LeerDatos
 FunctionEnd
 
 Function un.VestirFinal
+  GetDlgItem $0 $HWNDPARENT 1045
+  ShowWindow $0 0
   ${NSD_SetImage} $mui.FinishPage.Image "$PLUGINSDIR\panel-$Escala.bmp" $0
 FunctionEnd
 
