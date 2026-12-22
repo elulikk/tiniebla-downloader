@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlparse
 import requests
 
 from tdl.config import APP_NOMBRE, APP_VERSION
+from tdl.plugins.base import EsperarServidor, LinkCaido  # noqa: F401
 
 AGENTE = (f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
           f"Chrome/131.0 Safari/537.36 {APP_NOMBRE.replace(' ', '')}/{APP_VERSION}")
@@ -87,10 +88,6 @@ class Sondeo:
     tamanio: int          # 0 = desconocido
     acepta_rangos: bool
     tipo_contenido: str
-
-
-class LinkCaido(Exception):
-    """El servidor respondió que el archivo no está (404, 410, …) o no se pudo conectar."""
 
 
 def sondear(url: str, s: requests.Session | None = None) -> Sondeo:

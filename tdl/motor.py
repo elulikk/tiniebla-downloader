@@ -49,6 +49,8 @@ class Descarga:
     segmentos: list = field(default_factory=list)   # [[inicio, fin, hecho], ...]
     acepta_rangos: bool = False
     extraida_en: str = ""
+    plugin: str = ""                   # plugin de tdl/plugins que resuelve el link
+    opciones: dict = field(default_factory=dict)    # formato elegido para un video (tdl/videos.py)
     agregada: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     # Solo en memoria
@@ -56,7 +58,7 @@ class Descarga:
     progreso_extraccion: float = field(default=0.0, compare=False)
 
     PERSISTENTES = ("url", "carpeta", "nombre", "tipo", "paquete", "estado", "detalle", "tamanio", "bajado",
-                    "segmentos", "acepta_rangos", "extraida_en", "agregada", "id")
+                    "segmentos", "acepta_rangos", "extraida_en", "plugin", "opciones", "agregada", "id")
 
     @property
     def ruta(self) -> str:
@@ -137,12 +139,13 @@ class Gestor:
     # ─── Lo que pide la interfaz ──────────────────────────────────────────────
 
     def agregar(self, url: str, nombre: str = "", tipo: str = "http", paquete: str = "", carpeta: str = "",
-                tamanio: int = 0, iniciar: bool = True) -> Descarga:
+                tamanio: int = 0, iniciar: bool = True, plugin: str = "", opciones: dict | None = None) -> Descarga:
         carpeta = carpeta or self.ajustes.carpeta_descargas
         if paquete:
             carpeta = os.path.join(carpeta, red.nombre_seguro(paquete))
         d = Descarga(url=url, carpeta=carpeta, nombre=red.nombre_seguro(nombre) if nombre else "", tipo=tipo,
-                     paquete=paquete, tamanio=tamanio, estado=COLA if iniciar else PAUSADA)
+                     paquete=paquete, tamanio=tamanio, estado=COLA if iniciar else PAUSADA, plugin=plugin,
+                     opciones=dict(opciones or {}))
         with self._candado:
             if d.nombre and d.tipo == "http":
                 d.nombre = red.nombre_libre(carpeta, d.nombre, self._nombres_ocupados(carpeta))

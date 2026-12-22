@@ -7,28 +7,16 @@ y `revisar` (en un hilo aparte, porque tarda).
 """
 import os
 import re
-from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from tdl import red, videos
+from tdl.plugins.base import Enlace
 
 _RE_URL = re.compile(r"""(?:https?|ftp)://[^\s<>"'`\]\)\}]+""", re.I)
 # Si el link termina en una de estas, es un archivo directo: no hace falta preguntarle a yt-dlp
 _EXT_DIRECTAS = {".zip", ".rar", ".7z", ".tar", ".gz", ".xz", ".bz2", ".exe", ".msi", ".iso", ".img", ".pdf",
                  ".apk", ".dmg", ".deb", ".rpm", ".bin", ".mp3", ".flac", ".wav", ".mkv", ".avi", ".jpg",
                  ".png", ".gif", ".webp", ".epub", ".docx", ".xlsx", ".pptx", ".torrent", ".001", ".002"}
-
-
-@dataclass
-class Enlace:
-    url: str
-    nombre: str = ""
-    tamanio: int = 0
-    tipo: str = "http"            # «http» o «video»
-    estado: str = "revisando"     # «revisando», «ok», «caido»
-    detalle: str = ""
-    paquete: str = ""
-    extra: dict = field(default_factory=dict)
 
 
 def extraer_links(texto: str) -> list[str]:
