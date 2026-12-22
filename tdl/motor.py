@@ -9,6 +9,9 @@ Cada descarga corre en su propio hilo:
 - HTTP: si el servidor acepta rangos, el archivo se parte en segmentos que bajan en paralelo y escriben en su
   lugar dentro de «nombre.tdpart»; el avance de cada segmento queda guardado, así que pausar y reanudar (aun
   cerrando el programa) sigue desde donde estaba. Al terminar se renombra y, si corresponde, se extrae.
+  Si el servidor rechaza conexiones paralelas se sigue con menos, y si pide esperar la descarga queda en
+  «Esperando» sin ocupar lugar y vuelve sola a la cola.
+- Con plugin (tdl/plugins): el link directo se le pide en cada arranque y cuando vence; nunca se guarda.
 - Video: yt-dlp, que también retoma sus propios .part.
 """
 import json
@@ -17,22 +20,32 @@ import shutil
 import threading
 import time
 import uuid
+from collections import deque
 from dataclasses import asdict, dataclass, field, fields
 
 import requests
 
-from tdl import extractor, red
+from tdl import extractor, formato, plugins, red
 from tdl.config import Ajustes, carpeta_datos
+from tdl.plugins.base import EsperarServidor
 
 COLA, BAJANDO, PAUSADA, LISTA, ERROR, EXTRAYENDO = "cola", "bajando", "pausada", "lista", "error", "extrayendo"
+ESPERA = "espera"
 NOMBRES_ESTADO = {COLA: "En cola", BAJANDO: "Bajando", PAUSADA: "Pausada", LISTA: "Terminada",
-                  ERROR: "Error", EXTRAYENDO: "Extrayendo"}
+                  ERROR: "Error", EXTRAYENDO: "Extrayendo", ESPERA: "Esperando"}
 ACTIVOS = (BAJANDO, EXTRAYENDO)
 
 BLOQUE = 64 * 1024
 MINIMO_POR_SEGMENTO = 2 * 1024 * 1024
 REINTENTOS = 5
 SEGUNDOS_ENTRE_GUARDADOS = 5
+PAUSA_BASE = 1.0               # reintentos: PAUSA_BASE * 2, 4, 8… segundos
+PAUSA_MAXIMA = 20
+ESPERA_EN_LINEA = 10           # si el servidor pide más que esto, la descarga libera su lugar
+ESPERA_SIN_DATO = 60
+ESPERA_MAXIMA = 24 * 3600
+AVISO_CAMBIO = "El archivo cambió en el servidor: se empezó de cero"
+PAGINA = "El servidor mandó una página web en lugar del archivo (¿pide iniciar sesión o el link venció?)"
 
 
 @dataclass
@@ -51,6 +64,9 @@ class Descarga:
     extraida_en: str = ""
     plugin: str = ""                   # plugin de tdl/plugins que resuelve el link
     opciones: dict = field(default_factory=dict)    # formato elegido para un video (tdl/videos.py)
+    firma: dict = field(default_factory=dict)       # ETag / Last-Modified, para no reanudar sobre otro archivo
+    espera_hasta: float = 0.0          # en «espera»: cuándo vuelve a la cola
+    motivo_espera: str = ""
     agregada: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     # Solo en memoria
@@ -58,7 +74,8 @@ class Descarga:
     progreso_extraccion: float = field(default=0.0, compare=False)
 
     PERSISTENTES = ("url", "carpeta", "nombre", "tipo", "paquete", "estado", "detalle", "tamanio", "bajado",
-                    "segmentos", "acepta_rangos", "extraida_en", "plugin", "opciones", "agregada", "id")
+                    "segmentos", "acepta_rangos", "extraida_en", "plugin", "opciones", "agregada", "id",
+                    "firma", "espera_hasta", "motivo_espera")
 
     @property
     def ruta(self) -> str:
@@ -86,6 +103,37 @@ class Descarga:
 
 class Detenida(Exception):
     """La descarga se pausó o se quitó mientras corría."""
+
+
+class ArchivoCambiado(Exception):
+    """A mitad de la descarga, el servidor pasó a entregar otro archivo."""
+
+
+class _Origen:
+    """De dónde se baja: el propio link, o el directo que da el plugin (y que se vuelve a pedir si vence)."""
+
+    def __init__(self, url: str, s: requests.Session, plugin=None):
+        self._publica, self._s, self.plugin = url, s, plugin
+        self._candado = threading.Lock()
+        self.generacion = 0           # sube cada vez que se vuelve a resolver
+        self.resuelto = plugin is None
+        self.url, self.cabeceras = url, {}
+        self.nombre, self.tamanio, self.max_conexiones, self.descifrar = "", 0, 0, None
+
+    def resolver(self, generacion: int | None = None) -> None:
+        """Pide el directo. Con `generacion`, solo si nadie lo renovó desde entonces."""
+        if not self.plugin:
+            return
+        with self._candado:
+            if generacion is not None and generacion != self.generacion:
+                return
+            directo = self.plugin.resolver(self._publica, self._s)
+            self.url, self.cabeceras = directo.url, dict(directo.cabeceras)
+            self.nombre, self.tamanio = directo.nombre, directo.tamanio
+            self.max_conexiones, self.descifrar = directo.max_conexiones, directo.descifrar
+            if self.resuelto:
+                self.generacion += 1
+            self.resuelto = True
 
 
 class Gestor:
@@ -160,12 +208,14 @@ class Gestor:
         if d.tipo == "torrent" and d.estado == LISTA:
             self._torrents().sembrar(d, True)
             self.marcar_cambio()
-        elif d.estado in (PAUSADA, ERROR):
+        elif d.estado in (PAUSADA, ERROR, ESPERA):
             d.estado, d.detalle = COLA, ""
             self.marcar_cambio()
 
     def pausar(self, d: Descarga) -> None:
-        if d.estado == COLA:
+        if d.estado == ESPERA:
+            d.estado, d.detalle = PAUSADA, ""
+        elif d.estado == COLA:
             d.estado = PAUSADA
         elif d.estado == BAJANDO:
             self._detener(d)
@@ -178,7 +228,7 @@ class Gestor:
         self._detener(d, esperar=True)
         if d.tipo == "http":
             _borrar(d.ruta_parcial)
-            d.segmentos, d.bajado = [], 0
+            d.segmentos, d.bajado, d.firma = [], 0, {}
         d.estado, d.detalle = COLA, ""
         self.marcar_cambio()
 
@@ -232,7 +282,8 @@ class Gestor:
             hilo = self._hilos.get(d.id)
             if hilo:
                 hilo.join(8)
-            d.estado = COLA
+            if d.estado in (*ACTIVOS, PAUSADA):     # lo que terminó, falló o quedó esperando no se toca
+                d.estado = COLA
         if self._hay_torrents():
             self._torrents().cerrar()
         self.guardar()
@@ -260,6 +311,7 @@ class Gestor:
             elif d.estado != BAJANDO:
                 d.velocidad = 0.0
             self._medicion[d.id] = (ahora, d.bajado)
+        self._cuidar_esperas()
         self._repartir()
         if self._hay_torrents():
             self._torrents().cuidar([d for d in self.descargas if d.tipo == "torrent" and d.estado == LISTA],
@@ -270,6 +322,17 @@ class Gestor:
                 self.guardar()
             except OSError:
                 pass
+
+    def _cuidar_esperas(self) -> None:
+        for d in self.descargas:
+            if d.estado != ESPERA:
+                continue
+            faltan = d.espera_hasta - time.time()
+            if faltan <= 0:
+                d.estado, d.detalle = COLA, ""
+                self.marcar_cambio()
+            else:
+                d.detalle = f"{d.motivo_espera} · sigue en {formato.tiempo(faltan + 0.999)}"
 
     def _repartir(self) -> None:
         with self._candado:
@@ -326,7 +389,7 @@ class Gestor:
             if d.tipo == "http" and self.ajustes.auto_extraer and extractor.es_comprimido(d.nombre):
                 self._extraer(d, parar)
             d.estado, d.velocidad = LISTA, 0.0
-            if not d.detalle.startswith("Extraída") and not d.detalle.startswith("No se pudo extraer"):
+            if not d.detalle.startswith(("Extraída", "No se pudo extraer", AVISO_CAMBIO)):
                 d.detalle = ""
             if self.al_terminar:
                 self.al_terminar(d)
@@ -334,24 +397,45 @@ class Gestor:
             if d.estado in ACTIVOS:
                 d.estado, d.detalle = PAUSADA, ""
         except Exception as e:   # cualquier falla queda en la fila, sin tumbar el programa
-            d.estado, d.detalle = ERROR, _texto_error(e)
+            if parar.is_set():   # se pausó justo cuando fallaba
+                d.estado, d.detalle = PAUSADA, ""
+            elif isinstance(e, EsperarServidor):
+                d.motivo_espera = red.ocultar_clave(str(e))
+                d.espera_hasta = time.time() + min(max(e.segundos, 1), ESPERA_MAXIMA)
+                d.estado, d.velocidad = ESPERA, 0.0
+                d.detalle = f"{d.motivo_espera} · sigue en {formato.tiempo(d.espera_hasta - time.time())}"
+            else:
+                d.estado, d.detalle = ERROR, red.texto_error(e)
         finally:
             self.marcar_cambio()
 
+    # ─── HTTP ─────────────────────────────────────────────────────────────────
+
     def _bajar_http(self, d: Descarga, parar: threading.Event) -> None:
-        s = red.sesion()
-        try:
-            if not d.segmentos and d.bajado == 0:
-                self._preparar(d, s)
+        plugin = plugins.por_nombre(d.plugin) if d.plugin else None
+        if d.plugin and plugin is None:
+            raise RuntimeError(f"Falta el plugin «{d.plugin}».")
+        if plugin and plugin.propio:
+            with self._candado:
+                if not d.nombre:       # el plugin escribe en ruta_parcial: necesita un nombre
+                    d.nombre = red.nombre_libre(d.carpeta, red.nombre_seguro(red.nombre_desde_url(d.url)),
+                                                self._nombres_ocupados(d.carpeta))
             d.detalle = ""
-            if d.acepta_rangos and d.segmentos:
-                self._bajar_por_segmentos(d, s, parar)
-            else:
-                self._bajar_de_corrido(d, s, parar)
-        finally:
-            s.close()
+            plugin.bajar(d, self, parar)
+        else:
+            s = red.sesion()
+            try:
+                self._descargar(d, s, _Origen(d.url, s, plugin), parar)
+            finally:
+                s.close()
         if parar.is_set():
             raise Detenida()
+        self._cerrar_archivo(d)
+
+    def _cerrar_archivo(self, d: Descarga) -> None:
+        """Verifica el tamaño y le saca el «.tdpart» sin pisar nada."""
+        if not os.path.isfile(d.ruta_parcial):
+            raise RuntimeError("La descarga terminó pero no dejó el archivo.")
         if d.tamanio and os.path.getsize(d.ruta_parcial) != d.tamanio:
             raise RuntimeError("El archivo quedó de un tamaño distinto al esperado.")
         with self._candado:
@@ -366,110 +450,331 @@ class Gestor:
             d.nombre = final
         d.bajado = d.tamanio = os.path.getsize(d.ruta)
 
-    def _preparar(self, d: Descarga, s: requests.Session) -> None:
-        """Primera vez: averigua nombre, tamaño y rangos, y arma los segmentos."""
-        info = red.sondear(d.url, s)
-        with self._candado:
-            if not d.nombre:
-                d.nombre = red.nombre_libre(d.carpeta, info.nombre, self._nombres_ocupados(d.carpeta))
-        d.tamanio, d.acepta_rangos = info.tamanio, info.acepta_rangos
-        if d.acepta_rangos:
-            n = max(1, min(self.ajustes.segmentos, d.tamanio // MINIMO_POR_SEGMENTO))
-            paso = d.tamanio // n
-            d.segmentos = [[i * paso, (d.tamanio - 1) if i == n - 1 else (i + 1) * paso - 1, 0] for i in range(n)]
-            with open(d.ruta_parcial, "wb") as f:
-                f.truncate(d.tamanio)
+    def _descargar(self, d: Descarga, s: requests.Session, origen: _Origen, parar: threading.Event) -> None:
+        aviso, sin_rangos, cambios = "", False, 0
+        while True:
+            info = self._con_reintentos(d, parar, lambda: self._sondear(d, s, origen))
+            aviso = self._preparar(d, origen, info, sin_rangos) or aviso
+            d.detalle = aviso
+            try:
+                if d.acepta_rangos and d.segmentos:
+                    self._bajar_por_segmentos(d, s, origen, parar, aviso)
+                else:
+                    self._bajar_de_corrido(d, s, origen, parar, aviso)
+                return
+            except red.SinRangos:
+                if sin_rangos:
+                    raise RuntimeError("El servidor no respeta los pedidos por partes.")
+                sin_rangos = True
+                self._descartar(d)
+            except ArchivoCambiado:
+                cambios += 1
+                if cambios > 1:
+                    raise RuntimeError("El archivo sigue cambiando en el servidor: probá más tarde.")
+                aviso = AVISO_CAMBIO
+                self._descartar(d)
+
+    def _descartar(self, d: Descarga) -> None:
+        """Tira lo bajado para empezar de cero."""
+        _borrar(d.ruta_parcial)
+        d.segmentos, d.bajado, d.firma = [], 0, {}
         self.marcar_cambio()
 
-    def _bajar_por_segmentos(self, d: Descarga, s: requests.Session, parar: threading.Event) -> None:
-        if not os.path.isfile(d.ruta_parcial):      # el .tdpart desapareció: se empieza de nuevo
-            for seg in d.segmentos:
-                seg[2] = 0
+    def _sondear(self, d: Descarga, s: requests.Session, origen: _Origen) -> red.Sondeo:
+        """Resuelve (si hay plugin) y mira qué hay. Un directo vencido se vuelve a pedir una vez."""
+        if not origen.resuelto:
+            origen.resolver()
+        renovado = False
+        while True:
+            try:
+                info = red.sondear(origen.url, s, origen.cabeceras)
+                if info.pagina and not self._espera_pagina(d, origen):
+                    raise red.Rechazo(PAGINA, 200)
+                return info
+            except red.Rechazo:
+                if not origen.plugin or renovado:
+                    raise
+                renovado = True
+                origen.resolver(origen.generacion)
+
+    @staticmethod
+    def _espera_pagina(d: Descarga, origen: _Origen) -> bool:
+        """Si lo que se quiere bajar es una página web."""
+        nombres = (d.nombre, origen.nombre, red.nombre_desde_url(origen.url), red.nombre_desde_url(d.url))
+        return any(n.lower().endswith((".htm", ".html", ".xhtml")) for n in nombres)
+
+    def _preparar(self, d: Descarga, origen: _Origen, info: red.Sondeo, sin_rangos: bool) -> str:
+        """En cada arranque: nombre, tamaño, si lo bajado sigue sirviendo y segmentos. Devuelve el aviso."""
+        with self._candado:
+            if not d.nombre:
+                nombre = red.nombre_seguro(origen.nombre) if origen.nombre else info.nombre
+                d.nombre = red.nombre_libre(d.carpeta, nombre, self._nombres_ocupados(d.carpeta))
+        tamanio = info.tamanio or origen.tamanio
+        en_disco = os.path.getsize(d.ruta_parcial) if os.path.isfile(d.ruta_parcial) else 0
+        hecho = sum(seg[2] for seg in d.segmentos) if d.segmentos else en_disco
+        aviso = ""
+        if hecho and en_disco and _es_otro(d, info.firma, tamanio):
+            self._descartar(d)
+            en_disco, aviso = 0, AVISO_CAMBIO
+        d.tamanio, d.firma = tamanio, info.firma
+        d.acepta_rangos = info.acepta_rangos and not sin_rangos
+        if d.segmentos and (not d.acepta_rangos or en_disco != tamanio):   # no sirven, o falta el .tdpart
+            self._descartar(d)
+            d.firma, en_disco = info.firma, 0
+        if not d.segmentos and tamanio and en_disco >= tamanio:   # .tdpart reservado sin avance anotado
+            _borrar(d.ruta_parcial)
+            en_disco = 0
+        if not d.segmentos:
+            d.bajado = en_disco if d.acepta_rangos else 0
+        _comprobar_espacio(d.carpeta, tamanio - en_disco)
+        if d.acepta_rangos and not d.segmentos and not en_disco:
+            n = max(1, min(self._conexiones(origen), tamanio // MINIMO_POR_SEGMENTO))
+            paso = tamanio // n
+            segmentos = [[i * paso, (tamanio - 1) if i == n - 1 else (i + 1) * paso - 1, 0] for i in range(n)]
             with open(d.ruta_parcial, "wb") as f:
-                f.truncate(d.tamanio)
+                f.truncate(tamanio)
+            d.segmentos = segmentos
+            self.marcar_cambio()
+        if d.segmentos:
+            d.bajado = sum(seg[2] for seg in d.segmentos)
+        self.marcar_cambio()
+        return aviso
+
+    def _conexiones(self, origen: _Origen) -> int:
+        n = max(1, self.ajustes.segmentos)
+        return min(n, origen.max_conexiones) if origen.max_conexiones > 0 else n
+
+    # ─── Reintentos ───────────────────────────────────────────────────────────
+
+    def _demora(self, e: Exception, intento: int) -> float:
+        """Cuánto esperar antes del intento que sigue. Lanza si no vale la pena seguir probando acá."""
+        pedido = getattr(e, "segundos", None)
+        if pedido is not None and pedido > ESPERA_EN_LINEA:
+            raise EsperarServidor(str(e), pedido)
+        if intento > REINTENTOS:
+            if getattr(e, "ocupado", False):
+                raise EsperarServidor(str(e), ESPERA_SIN_DATO)
+            raise RuntimeError(f"{red.texto_error(e)} (después de {REINTENTOS} reintentos)") from e
+        return pedido if pedido is not None else min(PAUSA_BASE * 2 ** intento, PAUSA_MAXIMA)
+
+    def _con_reintentos(self, d: Descarga, parar: threading.Event, hacer):
+        intento = 0
+        while True:
+            if parar.is_set():
+                raise Detenida()
+            try:
+                return hacer()
+            except (red.Transitorio, requests.RequestException) as e:
+                if isinstance(e, requests.RequestException) and not red.se_puede_reintentar(e):
+                    raise
+                intento += 1
+                espera = self._demora(e, intento)
+                d.detalle = f"Reintentando ({intento}/{REINTENTOS})…"
+                parar.wait(espera)
+
+    # ─── Por segmentos ────────────────────────────────────────────────────────
+
+    def _bajar_por_segmentos(self, d: Descarga, s: requests.Session, origen: _Origen, parar: threading.Event,
+                             aviso: str) -> None:
+        """Varias conexiones que se reparten los segmentos. Si el servidor rechaza alguna, esa se retira y
+        las que quedan hacen su parte: se puede terminar con una sola."""
+        pendientes = deque(seg for seg in d.segmentos if seg[0] + seg[2] <= seg[1])
+        vivos = [min(self._conexiones(origen), len(pendientes))]
+        candado = threading.Lock()
         errores: list[Exception] = []
         frenar = threading.Event()   # si un segmento falla del todo, frena a los demás
 
-        def un_segmento(seg):
-            try:
-                self._bajar_segmento(d, seg, s, parar, frenar)
-            except Exception as e:
-                errores.append(e)
-                frenar.set()
+        def conexion():
+            while True:
+                with candado:
+                    if not pendientes or parar.is_set() or frenar.is_set():
+                        vivos[0] -= 1
+                        return
+                    seg = pendientes.popleft()
 
-        hilos = [threading.Thread(target=un_segmento, args=(seg,), daemon=True)
-                 for seg in d.segmentos if seg[0] + seg[2] <= seg[1]]
+                def retirarse(seg=seg) -> bool:
+                    with candado:
+                        if vivos[0] <= 1:
+                            return False
+                        vivos[0] -= 1
+                        pendientes.appendleft(seg)
+                        return True
+
+                try:
+                    if self._bajar_segmento(d, seg, s, origen, parar, frenar, retirarse, aviso):
+                        return
+                except Exception as e:
+                    errores.append(e)
+                    frenar.set()
+
+        hilos = [threading.Thread(target=conexion, daemon=True) for _ in range(vivos[0])]
         for h in hilos:
             h.start()
         while any(h.is_alive() for h in hilos):
             d.bajado = sum(seg[2] for seg in d.segmentos)
-            time.sleep(0.2)
+            time.sleep(0.1)
         d.bajado = sum(seg[2] for seg in d.segmentos)
         if errores and not parar.is_set():
             raise errores[0]
 
-    def _bajar_segmento(self, d, seg, s, parar, frenar) -> None:
-        intento = 0
+    def _bajar_segmento(self, d, seg, s, origen, parar, frenar, retirarse, aviso) -> bool:
+        """Baja lo que le falta a un segmento. True si la conexión se retiró y se lo dejó a otra."""
+        intento, renovar, renovado = 0, None, False
         with open(d.ruta_parcial, "r+b") as f:
             while seg[0] + seg[2] <= seg[1]:
                 if parar.is_set() or frenar.is_set():
-                    return
+                    return False
                 desde = seg[0] + seg[2]
+                recibido, generacion = False, origen.generacion
                 try:
-                    with s.get(d.url, headers={"Range": f"bytes={desde}-{seg[1]}"}, stream=True,
-                               timeout=(red.TIEMPO_CONEXION, red.TIEMPO_LECTURA)) as r:
-                        if r.status_code != 206:
-                            raise RuntimeError(f"El servidor dejó de aceptar rangos (respondió {r.status_code}).")
+                    if renovar is not None:
+                        origen.resolver(renovar)
+                        renovar = None
+                    generacion = origen.generacion
+                    r, hasta = self._abrir_tramo(d, s, origen, desde, seg[1])
+                    with r:
+                        descifrar = origen.descifrar(desde) if origen.descifrar else None
                         f.seek(desde)
                         for bloque in r.iter_content(BLOQUE):
                             if parar.is_set() or frenar.is_set():
-                                return
-                            restante = seg[1] - (seg[0] + seg[2]) + 1
-                            bloque = bloque[:restante]
-                            f.write(bloque)
+                                return False
+                            bloque = bloque[:hasta - (seg[0] + seg[2]) + 1]
+                            f.write(descifrar(bloque) if descifrar else bloque)
+                            f.flush()          # lo que se anota como hecho ya está en el archivo
                             seg[2] += len(bloque)
-                            intento = 0
+                            if not recibido:
+                                recibido, d.detalle = True, aviso
                             self.limitador.consumir(len(bloque))
-                            if seg[0] + seg[2] > seg[1]:
+                            if seg[0] + seg[2] > hasta:
                                 break
-                except (requests.RequestException, OSError) as e:
+                    if seg[0] + seg[2] <= hasta:
+                        raise requests.exceptions.ChunkedEncodingError("la respuesta llegó incompleta")
+                    intento, renovado = 0, False
+                except red.Rechazo as e:
+                    if origen.plugin and generacion != origen.generacion:
+                        continue                              # otra conexión ya renovó el link
+                    if origen.plugin and not renovado:
+                        renovar, renovado = generacion, True  # venció: se pide otro y se sigue
+                        continue
+                    if retirarse():
+                        return True
+                    if e.codigo != 403:
+                        raise
+                    intento += 1                              # capaz todavía cuenta una conexión recién cerrada
+                    if intento <= 2:
+                        _dormir(min(PAUSA_BASE * 2 ** intento, PAUSA_MAXIMA), parar, frenar)
+                        continue
+                    if self._baja_sin_rango(s, origen):
+                        raise red.SinRangos() from e
+                    raise
+                except (red.Transitorio, requests.RequestException) as e:
+                    if isinstance(e, requests.RequestException) and not red.se_puede_reintentar(e):
+                        raise
+                    if recibido:
+                        intento, renovado = 0, False
                     intento += 1
-                    if intento > REINTENTOS:
-                        raise RuntimeError(f"Se cortó la conexión {REINTENTOS} veces: {e.__class__.__name__}") from e
+                    # Pide menos conexiones, no dio ni un byte o se corta seguido: que sigan las demás
+                    if (getattr(e, "ocupado", False) or not recibido or intento > 1) and retirarse():
+                        return True
+                    espera = self._demora(e, intento)
                     d.detalle = f"Reintentando ({intento}/{REINTENTOS})…"
-                    parar.wait(min(2 ** intento, 20))
+                    _dormir(espera, parar, frenar)
+        return False
 
-    def _bajar_de_corrido(self, d: Descarga, s: requests.Session, parar: threading.Event) -> None:
+    def _abrir_tramo(self, d, s, origen, desde: int, hasta: int) -> tuple[requests.Response, int]:
+        """Pide `desde`-`hasta` y comprueba que venga eso. Devuelve la respuesta y hasta dónde llega."""
+        r = red.pedir(s, origen.url, origen.cabeceras, f"bytes={desde}-{hasta}")
+        try:
+            if r.status_code == 416:
+                raise red.SinRangos()
+            red.revisar_estado(r)
+            if red.es_pagina(r) and not self._espera_pagina(d, origen):
+                raise red.Rechazo(PAGINA, 200)
+            rango = red.rango_recibido(r)
+            if r.status_code != 206 or red.comprimida(r) or not rango or rango[0] != desde:
+                raise red.SinRangos()
+            if rango[2] and rango[2] != d.tamanio or origen.generacion and _es_otro(d, red.firma(r), 0):
+                raise ArchivoCambiado()
+            return r, min(rango[1], hasta)
+        except BaseException:
+            r.close()
+            raise
+
+    @staticmethod
+    def _baja_sin_rango(s, origen) -> bool:
+        with red.pedir(s, origen.url, origen.cabeceras) as r:
+            return r.status_code == 200
+
+    # ─── De corrido ───────────────────────────────────────────────────────────
+
+    def _bajar_de_corrido(self, d: Descarga, s: requests.Session, origen: _Origen, parar: threading.Event,
+                          aviso: str) -> None:
         """Un solo flujo. Retoma con Range si el servidor lo acepta; si no, empieza de cero."""
-        intento = 0
-        while True:
+        intento, renovar, renovado, maximo = 0, None, False, d.bajado
+        while not parar.is_set():
             ya = os.path.getsize(d.ruta_parcial) if os.path.isfile(d.ruta_parcial) else 0
-            cabeceras = {"Range": f"bytes={ya}-"} if ya and d.acepta_rangos else {}
+            pedir_desde = ya if d.acepta_rangos else 0
+            generacion = origen.generacion
             try:
-                with s.get(d.url, headers=cabeceras, stream=True,
-                           timeout=(red.TIEMPO_CONEXION, red.TIEMPO_LECTURA)) as r:
-                    if r.status_code >= 400:
-                        raise red.LinkCaido(f"El servidor respondió {r.status_code}")
-                    modo = "ab" if r.status_code == 206 else "wb"
-                    d.bajado = ya if modo == "ab" else 0
-                    if modo == "wb" and r.headers.get("Content-Length", "").isdigit():
-                        d.tamanio = int(r.headers["Content-Length"])
-                    with open(d.ruta_parcial, modo) as f:
+                if renovar is not None:
+                    origen.resolver(renovar)
+                    renovar = None
+                generacion = origen.generacion
+                with red.pedir(s, origen.url, origen.cabeceras,
+                               f"bytes={pedir_desde}-" if pedir_desde else "") as r:
+                    if pedir_desde and r.status_code == 416:
+                        d.acepta_rangos = False
+                        continue
+                    red.revisar_estado(r)
+                    if red.es_pagina(r) and not self._espera_pagina(d, origen):
+                        raise red.Rechazo(PAGINA, 200)
+                    if origen.generacion and _es_otro(d, red.firma(r), 0):
+                        raise ArchivoCambiado()
+                    if r.status_code == 206:
+                        rango = red.rango_recibido(r)
+                        if not rango or rango[0] != pedir_desde or red.comprimida(r):
+                            if not pedir_desde:
+                                raise RuntimeError("El servidor mandó un pedazo que no se le pidió.")
+                            d.acepta_rangos = False
+                            continue
+                        if rango[2] and d.tamanio and rango[2] != d.tamanio:
+                            raise ArchivoCambiado()
+                        desde = pedir_desde
+                    else:
+                        desde = 0
+                        if red.comprimida(r):
+                            d.tamanio, d.acepta_rangos = 0, False
+                        elif r.headers.get("Content-Length", "").isdigit():
+                            d.tamanio = int(r.headers["Content-Length"])
+                    descifrar = origen.descifrar(desde) if origen.descifrar else None
+                    d.bajado = desde
+                    with open(d.ruta_parcial, "ab" if desde else "wb") as f:
                         for bloque in r.iter_content(BLOQUE):
                             if parar.is_set():
                                 return
-                            f.write(bloque)
+                            f.write(descifrar(bloque) if descifrar else bloque)
                             d.bajado += len(bloque)
-                            intento = 0
+                            if d.bajado > maximo:       # solo cuenta como avance pasar lo ya alcanzado
+                                maximo, intento, renovado, d.detalle = d.bajado, 0, False, aviso
                             self.limitador.consumir(len(bloque))
+                if d.tamanio and d.bajado < d.tamanio:
+                    raise requests.exceptions.ChunkedEncodingError("la respuesta llegó incompleta")
                 return
-            except (requests.RequestException, OSError) as e:
+            except red.Rechazo as e:
+                if origen.plugin and not renovado:
+                    renovar, renovado = generacion, True
+                    continue
+                if e.codigo == 403 and pedir_desde:
+                    d.acepta_rangos = False       # capaz lo que rechaza es el rango
+                    continue
+                raise
+            except (red.Transitorio, requests.RequestException) as e:
+                if isinstance(e, requests.RequestException) and not red.se_puede_reintentar(e):
+                    raise
                 intento += 1
-                if intento > REINTENTOS:
-                    raise RuntimeError(f"Se cortó la conexión {REINTENTOS} veces: {e.__class__.__name__}") from e
+                espera = self._demora(e, intento)
                 d.detalle = f"Reintentando ({intento}/{REINTENTOS})…"
-                if parar.wait(min(2 ** intento, 20)):
-                    return
+                parar.wait(espera)
 
     def _extraer(self, d: Descarga, parar: threading.Event) -> None:
         d.estado, d.detalle, d.progreso_extraccion = EXTRAYENDO, "", 0.0
@@ -498,7 +803,25 @@ def _borrar(ruta: str) -> None:
         shutil.rmtree(ruta, ignore_errors=True)
 
 
-def _texto_error(e: Exception) -> str:
-    if isinstance(e, requests.RequestException):
-        return f"Error de red: {e.__class__.__name__}"
-    return str(e) or e.__class__.__name__
+def _dormir(segundos: float, parar: threading.Event, frenar: threading.Event) -> None:
+    """Espera que se corta si la descarga se pausa o si otra conexión ya falló."""
+    hasta = time.monotonic() + segundos
+    while not frenar.is_set() and (falta := hasta - time.monotonic()) > 0:
+        if parar.wait(min(falta, 0.2)):
+            return
+
+
+def _es_otro(d: Descarga, firma: dict, tamanio: int) -> bool:
+    """Si lo que ofrece el servidor no es el archivo que se venía bajando."""
+    if d.tamanio and tamanio and d.tamanio != tamanio:
+        return True
+    for clave in ("etag", "modificado"):
+        if d.firma.get(clave) and firma.get(clave):
+            return d.firma[clave] != firma[clave]
+    return False
+
+
+def _comprobar_espacio(carpeta: str, hace_falta: int) -> None:
+    libre = shutil.disk_usage(carpeta).free
+    if hace_falta > libre:
+        raise RuntimeError(f"No hay espacio en el disco: faltan {formato.tamanio(hace_falta - libre)}.")
