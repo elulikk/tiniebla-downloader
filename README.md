@@ -4,7 +4,7 @@ Gestor de descargas de **Tiniebla Studio** (San Martín de los Andes, Argentina)
 JDownloader 2 pero escrito de cero (no comparte código con él). Python + PySide6, con el estilo visual
 «ulik interface» de MAGNETO.
 
-## Qué hace (v0.4.0)
+## Qué hace (v0.4.1)
 
 - **Descargas HTTP/HTTPS** en cola, con varias conexiones por archivo, pausa/reanudación (también tras cerrar
   el programa), reintentos y límite de velocidad total.

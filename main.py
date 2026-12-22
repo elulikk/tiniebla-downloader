@@ -41,10 +41,10 @@ def main() -> int:
     app.setOrganizationName(ESTUDIO)
     app.setWindowIcon(QIcon(ICONO))
     app.setStyle("Fusion")
-    app.setPalette(tema.paleta())
-    app.setStyleSheet(tema.hoja_de_estilos())
+    ajustes = Ajustes.cargar()
+    tema.aplicar(app, ajustes.tema)
     bordes.instalar(app)
-    ventana = Ventana(Ajustes.cargar())
+    ventana = Ventana(ajustes)
     app.setQuitOnLastWindowClosed(False)            # con la ventana escondida, sigue en la bandeja
     app.commitDataRequest.connect(lambda _s: ventana.cerrar_de_verdad())    # Windows se apaga
     if not (ventana.ajustes.abrir_en_bandeja and ventana.bandeja.isVisible()):

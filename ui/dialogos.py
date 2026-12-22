@@ -33,7 +33,7 @@ def html_novedades(versiones=changelog.VERSIONES) -> str:
                 f"<tr><td valign='top' style='font-family:{mono};font-size:8.5pt;color:{colores.get(tipo, tema.APAGADO)};"
                 f"padding-right:10px'>{escape(changelog.TIPOS.get(tipo, tipo)).upper()}</td>"
                 f"<td>{escape(texto)}</td></tr>")
-        partes.append("</table><hr style='border:0;border-top:1px solid #2A2630'>")
+        partes.append(f"</table><hr style='border:0;border-top:1px solid {tema.BORDE}'>")
     partes.append("</div>")
     return "".join(partes)
 

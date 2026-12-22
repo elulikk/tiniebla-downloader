@@ -1,5 +1,6 @@
 """Columnas que se recuerdan, ventana maximizada, paneles, filtros y los menús de mover (Qt sin pantalla)."""
 import os
+import time
 
 import pytest
 
@@ -42,6 +43,13 @@ def test_filtros_y_cuentas():
 
 
 # ─── Ventana ──────────────────────────────────────────────────────────────────
+
+def _procesar():
+    from PySide6.QtWidgets import QApplication
+    for _ in range(30):
+        QApplication.processEvents()
+        time.sleep(0.005)
+
 
 @pytest.fixture()
 def crear(tmp_path, monkeypatch):
@@ -348,3 +356,37 @@ def test_todas_las_tablas_se_ajustan_y_recuerdan(crear):
         assert cabecera(t).sectionSize(1) == anchos[clave], clave
         t.findChild(Columnas).restaurar()
         assert cabecera(t).sectionSize(1) != anchos[clave], clave
+
+
+def test_cambiar_de_tema_con_la_ventana_abierta(crear):
+    from ui import tema
+    v = crear()
+    try:
+        v._elegir_tema("claro")
+        _procesar()
+        assert not tema.OSCURO and v.ajustes.tema == "claro"
+        assert v.palette().window().color().lightness() > 200
+        assert v.ribbon.count() == 7 and v.filtros.elegido["estado"] == ""
+        filtro = v.filtros._items["estado", ""]
+        assert filtro.text(1) == str(len(v.gestor.descargas))
+        v._elegir_tema("oscuro")
+        _procesar()
+        assert tema.OSCURO and v.palette().window().color().lightness() < 60
+    finally:
+        tema.poner(True)
+
+
+def test_los_dos_temas_tienen_los_mismos_colores_y_se_leen():
+    from PySide6.QtGui import QColor
+
+    from ui import tema
+
+    def luz(c):
+        c = QColor(c)
+        return sum(p * (x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4)
+                   for p, x in ((.2126, c.redF()), (.7152, c.greenF()), (.0722, c.blueF())))
+    assert set(tema._OSCURO) == set(tema._CLARO)
+    for t in (tema._OSCURO, tema._CLARO):
+        for texto in ("TEXTO", "TEXTO2", "APAGADO", "CIAN", "VERDE", "AMBAR", "ROJO2", "ARCHIVO", "VIDEO", "TORRENT"):
+            a, b = sorted((luz(t[texto]), luz(t["TARJETA"])))
+            assert (b + .05) / (a + .05) >= 4, (texto, t[texto])

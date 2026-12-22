@@ -37,6 +37,10 @@ class PanelFiltros(QTreeWidget):
         self.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.setMinimumWidth(130)
+        self.itemClicked.connect(self._clic)
+        self._armar()
+
+    def _armar(self) -> None:
         self._items: dict[tuple[str, str], QTreeWidgetItem] = {}
         self._grupos = {}
         for grupo, titulo in (("estado", "ESTADO"), ("tipo", "TIPO"), ("etiqueta", "ETIQUETAS")):
@@ -58,8 +62,13 @@ class PanelFiltros(QTreeWidget):
             self._nuevo("tipo", clave, texto, iconos.pixmap(_ICONOS_TIPO[clave], color, 15))
         self._nuevo("etiqueta", "", "Todas", iconos.pixmap("todo", tema.TEXTO2, 15))
         self._nuevo("etiqueta", filtros.SIN_ETIQUETA, "Sin etiqueta", iconos.pixmap("etiqueta", tema.APAGADO, 15))
-        self.itemClicked.connect(self._clic)
         self._marcar()
+
+    def retemar(self, descargas) -> None:
+        """Vuelve a armar la lista con los colores del tema nuevo, sin perder lo elegido."""
+        self.clear()
+        self._armar()
+        self.actualizar(descargas)
 
     def _nuevo(self, grupo: str, clave: str, texto: str, pixmap) -> None:
         item = QTreeWidgetItem([texto, "0"])
@@ -87,7 +96,9 @@ class PanelFiltros(QTreeWidget):
     def _marcar(self) -> None:
         for (grupo, clave), item in self._items.items():
             elegido = self.elegido[grupo] == clave
-            fondo = QBrush(QColor(0, 210, 255, 48)) if elegido else QBrush()
+            resalte = QColor(tema.CIAN)
+            resalte.setAlpha(48)
+            fondo = QBrush(resalte) if elegido else QBrush()
             f = QFont(self.font())
             f.setBold(elegido)
             for c in (0, 1):

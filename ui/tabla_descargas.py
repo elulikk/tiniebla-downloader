@@ -183,7 +183,7 @@ class DelegadoTipo(QStyledItemDelegate):
 
 def color_etiqueta(texto: str) -> QColor:
     """Siempre el mismo para la misma etiqueta."""
-    return QColor.fromHsv(zlib.crc32(texto.lower().encode()) % 360, 150, 215)
+    return QColor.fromHsv(zlib.crc32(texto.lower().encode()) % 360, *((150, 215) if tema.OSCURO else (215, 135)))
 
 
 class DelegadoEtiquetas(QStyledItemDelegate):
@@ -223,10 +223,14 @@ class DelegadoProgreso(QStyledItemDelegate):
         painter.setPen(QPen(QColor(tema.BORDE)))
         painter.setBrush(QColor(tema.FONDO))
         painter.drawRect(caja)
-        color = QColor(tema.BORDE) if estado == "cola" else QColor(tema.COLOR_ESTADO.get(estado, tema.CIAN)).darker(150)
+        color = QColor(tema.BORDE if estado == "cola" else tema.COLOR_ESTADO.get(estado, tema.CIAN))
+        if tema.OSCURO:
+            color = color.darker(150)
+        else:
+            color.setAlpha(95)          # el porcentaje va en oscuro encima
         painter.fillRect(QRect(caja.left() + 1, caja.top() + 1, int((caja.width() - 1) * fraccion),
                                caja.height() - 1), color)
-        painter.setPen(QColor("#ffffff"))
+        painter.setPen(QColor(tema.FUERTE))
         f = painter.font()
         f.setFamily(tema.fuente_mono())
         f.setPointSizeF(8)

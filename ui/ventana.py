@@ -21,7 +21,7 @@ from ui import columnas, tema
 from ui.bordes import Bordes
 from ui.columnas import Columnas
 from ui.dialogo_actualizar import DialogoActualizar, Vigia, reiniciar_app
-from ui.dialogos import DialogoAcerca, DialogoAjustes, DialogoPlugins, pestania_novedades
+from ui.dialogos import DialogoAcerca, DialogoAjustes, DialogoPlugins, html_novedades, pestania_novedades
 from ui.elegir import DialogoEtiquetas, DialogoFormato, DialogoPares
 from ui.favicones import Favicones
 from ui.panel_detalles import PanelDetalles
@@ -37,7 +37,7 @@ LIMITES_KBS = (0, 100, 250, 500, 1024, 2048, 5120, 10240)
 ANCHOS_DE_FABRICA = {COL_TIPO: 92, COL_DETALLES: 230, COL_TAMANIO: 80, COL_PROGRESO: 130, COL_VELOCIDAD: 90,
                      COL_RESTANTE: 76, COL_ESTADO: 200, COL_ETIQUETAS: 130, COL_PAQUETE: 110}
 ALTO_FILA = 24
-PANELES = {"filtros": True, "detalles": True, "ancho_filtros": 180, "alto_detalles": 210, "alto_reproductor": 440}
+PANELES = {"filtros": True, "detalles": True, "ancho_filtros": 165, "alto_detalles": 180, "alto_reproductor": 440}
 
 
 class Ventana(QMainWindow):
@@ -71,7 +71,8 @@ class Ventana(QMainWindow):
         self.grabber.pedido.connect(self._agregar_enlaces)
         self.grabber.cantidad_cambio.connect(self._rotular_grabber)
         self.contenido = QStackedWidget()
-        for w in (self._lista_descargas(), self.grabber, pestania_novedades()):
+        self.novedades = pestania_novedades()
+        for w in (self._lista_descargas(), self.grabber, self.novedades):
             self.contenido.addWidget(w)
         self.ribbon = self._armar_ribbon()
         lay.addWidget(self.ribbon)
@@ -103,6 +104,8 @@ class Ventana(QMainWindow):
         self.vigia = Vigia(ajustes, self)
         self.vigia.cambio.connect(self._estado_actualizacion)
 
+        QApplication.styleHints().colorSchemeChanged.connect(self._cambio_windows)
+
         self.reloj = QTimer(self)
         self.reloj.timeout.connect(self._tick)
         self.reloj.start(MS_RELOJ)
@@ -121,9 +124,9 @@ class Ventana(QMainWindow):
         r = Ribbon()
         marca = QLabel()
         marca.setPixmap(QPixmap(os.path.join(CARPETA_ASSETS, "icono.png")).scaled(
-            26, 26, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        marca.setContentsMargins(10, 0, 8, 0)
-        marca.setFixedHeight(32)
+            22, 22, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        marca.setContentsMargins(6, 0, 4, 0)
+        marca.setFixedHeight(28)
         marca.setToolTip(f"{APP_NOMBRE} {APP_VERSION} · {ESTUDIO}")
         r.setCornerWidget(marca, Qt.TopLeftCorner)
         self.boton_actualizar = QPushButton(f"Actualizar {APP_NOMBRE}")
@@ -196,12 +199,12 @@ class Ventana(QMainWindow):
         self.menu_limite = QMenu(self.boton_limite)
         self.menu_limite.aboutToShow.connect(lambda: self._llenar_limites(self.menu_limite))
         self.boton_limite.setMenu(self.menu_limite)
-        self.boton_secuencial = marcha.boton("En orden", "secuencial", self._secuencial, "#14b8a6",
+        self.boton_secuencial = marcha.boton("En orden", "secuencial", self._secuencial, tema.TURQUESA,
                                              "De principio a fin, con una sola conexión: sirve para ir viéndolo")
         self.boton_secuencial.setCheckable(True)
         etiquetas = Grupo("Etiquetas")
         self._con_elegidas += [self.boton_limite,
-                               etiquetas.boton("Etiquetar", "etiqueta", self._etiquetar, "#14b8a6")]
+                               etiquetas.boton("Etiquetar", "etiqueta", self._etiquetar, tema.TURQUESA)]
         archivos = Grupo("Mover a otra carpeta")
         self._con_elegidas.append(archivos.boton("Elegidas", "carpeta", self._mover_elegidas, tema.CIAN,
                                                  "Mover las elegidas a la carpeta que quieras"))
@@ -296,15 +299,18 @@ class Ventana(QMainWindow):
         programa.boton("Ajustes", "ajustes", self._ajustes)
         programa.boton("Buscar versión", "actualizar", self._buscar_version, tema.VIOLETA, "Buscar una versión nueva")
         programa.boton("Acerca de", "info", lambda: DialogoAcerca(self).exec(), tema.CIAN)
-        r.pestania("programa", "Programa", programa)
+        apariencia = Grupo("Apariencia")
+        apariencia.campos([("Tema", combo(tema.MODOS, a.tema, self._elegir_tema, 120))])
+        r.pestania("programa", "Programa", programa, apariencia)
         return r
 
     def _lista_descargas(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(8, 8, 8, 6)
+        lay.setContentsMargins(0, 0, 0, 0)
         self.modelo = ModeloDescargas(self.gestor, self.favicones, self)
         self.tabla = QTableView()
+        self.tabla.setObjectName("listaPrincipal")
         self.tabla.setModel(self.modelo)
         self.tabla.setItemDelegateForColumn(COL_TIPO, DelegadoTipo(self.tabla))
         self.tabla.setItemDelegateForColumn(COL_ETIQUETAS, DelegadoEtiquetas(self.tabla))
@@ -333,7 +339,7 @@ class Ventana(QMainWindow):
         self.vacio = QLabel("Todavía no hay descargas.\nCopiá un link o arrastralo acá, o usá «Agregar».")
         self._texto_vacio = self.vacio.text()
         self.vacio.setAlignment(Qt.AlignCenter)
-        self.vacio.setStyleSheet(f"color:{tema.APAGADO2};font-size:12pt;background:transparent")
+        self.vacio.setObjectName("vacio")
         self.vacio.setContextMenuPolicy(Qt.CustomContextMenu)
         self.vacio.customContextMenuRequested.connect(
             lambda p: self._menu_vacio(self.vacio.mapToGlobal(p)))
@@ -360,7 +366,7 @@ class Ventana(QMainWindow):
             d.setStretchFactor(fijo, 0)
             d.setStretchFactor(elastico, 1)
             d.setChildrenCollapsible(False)
-            d.setHandleWidth(6)
+            d.setHandleWidth(1)      # Qt igual deja agarrarlo unos píxeles a cada lado
         self.divisor.setSizes([self._paneles["ancho_filtros"], 2000])
         alto = self._paneles["alto_detalles"]
         self.divisor_vertical.setSizes([max(300, 800 - alto), alto])
@@ -427,7 +433,7 @@ class Ventana(QMainWindow):
         self.barra_mudanza = QWidget()
         self.barra_mudanza.setObjectName("barraEstado")
         fila = QHBoxLayout(self.barra_mudanza)
-        fila.setContentsMargins(16, 5, 16, 5)
+        fila.setContentsMargins(8, 3, 8, 3)
         fila.setSpacing(12)
         self.texto_mudanza = QLabel()
         self.texto_mudanza.setTextFormat(Qt.PlainText)
@@ -450,7 +456,7 @@ class Ventana(QMainWindow):
         barra = QWidget()
         barra.setObjectName("barraEstado")
         fila = QHBoxLayout(barra)
-        fila.setContentsMargins(16, 6, 16, 6)
+        fila.setContentsMargins(8, 2, 8, 3)
         self.estado_izq = QLabel("")
         self.estado_der = QLabel("")
         fila.addWidget(self.estado_izq)
@@ -470,6 +476,8 @@ class Ventana(QMainWindow):
         self.vacio.setText("Ninguna descarga coincide con el filtro." if self.gestor.descargas else self._texto_vacio)
         self.tabla.setVisible(hay)
         self.vacio.setVisible(not hay)
+        # Sin ninguna descarga no hay detalles que mostrar: ese lugar es para la lista
+        self.detalle.setVisible(self._paneles["detalles"] and bool(self.gestor.descargas))
         viendo = self.detalle.viendo()
         if viendo is not None and (viendo not in self.gestor.descargas or viendo.moviendo):
             self.detalle.soltar_vista()
@@ -897,6 +905,30 @@ class Ventana(QMainWindow):
         self.gestor.aplicar_ajustes()
         # Los mismos ajustes están en la ribbon: se vuelve a armar para que coincidan
         QTimer.singleShot(0, self._rehacer_ribbon)
+
+    # ─── Tema ─────────────────────────────────────────────────────────────────
+
+    def _elegir_tema(self, modo: str):
+        self._preferencia("tema", modo)
+        QTimer.singleShot(0, self._poner_tema)      # el desplegable que avisa se rehace con la ribbon
+
+    def _cambio_windows(self, *_):
+        if self.ajustes.tema == "sistema" and not self._cerrada:
+            QTimer.singleShot(0, self._poner_tema)
+
+    def _poner_tema(self):
+        antes = tema.OSCURO
+        tema.aplicar(QApplication.instance(), self.ajustes.tema)
+        if tema.OSCURO == antes:
+            return
+        self.favicones.olvidar()
+        self._rehacer_ribbon()
+        self.filtros.retemar(self.gestor.descargas)
+        self.grabber.retemar()
+        self.novedades.setHtml(html_novedades())
+        if self.detalle.reproductor is not None:
+            self.detalle.reproductor.retemar()
+        self.tabla.viewport().update()
 
     def _rehacer_ribbon(self):
         vieja, clave = self.ribbon, self.ribbon.clave()

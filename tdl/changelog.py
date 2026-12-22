@@ -24,6 +24,17 @@ class Version:
 
 VERSIONES: tuple[Version, ...] = (
     Version(
+        numero="0.4.1",
+        fecha="22 de diciembre de 2026",
+        titulo="Día y noche",
+        resumen="Tema claro, y una ventana sin espacio de más.",
+        cambios=(
+            ("nuevo", "Tema claro, oscuro o según Windows, en la pestaña «Programa». De fábrica sigue al de Windows."),
+            ("mejora", "Los paneles van pegados, sin márgenes ni marcos, y la ribbon es más baja."),
+            ("mejora", "Sin descargas en la lista, el panel de detalles no ocupa lugar."),
+        ),
+    ),
+    Version(
         numero="0.4.0",
         fecha="22 de diciembre de 2026",
         titulo="Con instalador",

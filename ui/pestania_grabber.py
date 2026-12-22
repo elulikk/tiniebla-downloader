@@ -43,23 +43,18 @@ class PestaniaGrabber(QWidget):
         self._items_por_url: dict[str, QTreeWidgetItem] = {}
 
         self.texto = QPlainTextEdit()
+        self.texto.setObjectName("entradaLinks")
         self.texto.setPlaceholderText("Pegá acá links o cualquier texto que los tenga (un mail, una página, una lista)…")
         self.texto.setMaximumHeight(120)
-        buscar = QPushButton("Buscar links")
-        buscar.setProperty("variant", "primary")
-        buscar.clicked.connect(self.buscar_en_texto)
-        arriba_botones = QHBoxLayout()
-        arriba_botones.addWidget(buscar)
-        arriba_botones.addStretch()
 
         arriba = QWidget()
         la = QVBoxLayout(arriba)
         la.setContentsMargins(0, 0, 0, 0)
         la.addWidget(self.texto)
-        la.addLayout(arriba_botones)
 
         self.arbol = QTreeWidget()
         self.arbol.setHeaderLabels(["Nombre", "Tipo", "Formato", "Tamaño", "Estado", "Link"])
+        self.arbol.setObjectName("listaPrincipal")
         self.arbol.setRootIsDecorated(False)
         self.arbol.setAlternatingRowColors(True)
         self.arbol.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -76,6 +71,8 @@ class PestaniaGrabber(QWidget):
         self.resumen = QLabel("")
         self.resumen.setObjectName("rotulo")
         abajo = QHBoxLayout()
+        abajo.setContentsMargins(8, 4, 8, 4)
+        abajo.setSpacing(6)
         abajo.addWidget(self.paquete)
         abajo.addWidget(agregar)
         abajo.addStretch()
@@ -84,6 +81,7 @@ class PestaniaGrabber(QWidget):
         abajo_w = QWidget()
         lb = QVBoxLayout(abajo_w)
         lb.setContentsMargins(0, 0, 0, 0)
+        lb.setSpacing(0)
         lb.addWidget(self.arbol)
         lb.addLayout(abajo)
 
@@ -91,8 +89,10 @@ class PestaniaGrabber(QWidget):
         divisor.addWidget(arriba)
         divisor.addWidget(abajo_w)
         divisor.setStretchFactor(1, 1)
+        divisor.setHandleWidth(1)
+        divisor.setSizes([64, 800])
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(divisor)
 
     # ─── Entrada de links ─────────────────────────────────────────────────────
@@ -145,18 +145,31 @@ class PestaniaGrabber(QWidget):
         item = QTreeWidgetItem([red.ocultar_clave(e.nombre or e.url), NOMBRES_TIPO.get(e.tipo, e.tipo), self._formato(e),
                                 formato.tamanio(e.tamanio) if e.tamanio else "", red.ocultar_clave(estado),
                                 red.ocultar_clave(e.url)])
-        color = tema.COLOR_TIPO.get(e.tipo, tema.APAGADO)
-        item.setIcon(C_TIPO, QIcon(iconos.pixmap({"http": "archivo"}.get(e.tipo, e.tipo), color, 16)))
-        item.setForeground(C_TIPO, QBrush(QColor(color)))
         item.setData(C_NOMBRE, Qt.UserRole, e)
-        self._poner_favicon(item, e)
+        self._pintar(item, e)
         item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
         item.setCheckState(C_NOMBRE, Qt.Checked if e.estado == "ok" else Qt.Unchecked)
         item.setToolTip(C_NOMBRE, red.ocultar_clave(e.url))
+        return item
+
+    def _pintar(self, item, e: Enlace) -> None:
+        """Lo que depende del tema."""
+        color = tema.COLOR_TIPO.get(e.tipo, tema.APAGADO)
+        item.setIcon(C_TIPO, QIcon(iconos.pixmap({"http": "archivo"}.get(e.tipo, e.tipo), color, 16)))
+        item.setForeground(C_TIPO, QBrush(QColor(color)))
         item.setForeground(C_ESTADO, QBrush(QColor(tema.VERDE if e.estado == "ok" else tema.ROJO)))
         for c in (C_TAMANIO, C_FORMATO, C_URL):
             item.setForeground(c, QBrush(QColor(tema.APAGADO)))
-        return item
+        self._poner_favicon(item, e)
+
+    def retemar(self) -> None:
+        for i in range(self.arbol.topLevelItemCount()):
+            item = self.arbol.topLevelItem(i)
+            e = item.data(C_NOMBRE, Qt.UserRole)
+            if e is None:
+                item.setForeground(C_ESTADO, QBrush(QColor(tema.APAGADO)))
+            else:
+                self._pintar(item, e)
 
     def _poner_favicon(self, item, e: Enlace):
         icono = self.favicones.de(e.url)

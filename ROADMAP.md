@@ -1,5 +1,9 @@
 # Roadmap
 
+## 0.4.1
+- [x] Tema claro, oscuro o según Windows.
+- [x] Paneles pegados, sin márgenes.
+
 ## 0.4.0
 - [x] Instalador Setup.exe con NSIS, con la marca Tiniebla Studio.
 - [x] Actualización sin Git en la copia instalada.

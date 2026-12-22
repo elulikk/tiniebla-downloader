@@ -9,7 +9,7 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 
 APP_NOMBRE = "Tiniebla Downloader"
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 ESTUDIO = "Tiniebla Studio"
 UBICACION = "San Martín de los Andes, Argentina"
 
@@ -65,6 +65,7 @@ class Ajustes:
     abrir_en_bandeja: bool = False
     aviso_bandeja: bool = False       # ya se explicó que sigue en la bandeja
     buscar_actualizaciones: bool = True
+    tema: str = "sistema"             # sistema, oscuro o claro
     # Cómo quedó la ventana (lo escribe la interfaz)
     ventana_maximizada: bool = True
     columnas: dict = field(default_factory=dict)      # por lista: anchos, ocultas y si llenaban todo el ancho

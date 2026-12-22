@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLab
 from ui import iconos, tema
 
 TAMANIO_ICONO = QSize(20, 20)
-ANCHO_BOTON, ALTO_BOTON = 58, 41
-ALTO_RIBBON = 92
+ANCHO_BOTON, ALTO_BOTON = 54, 41
+ALTO_RIBBON = 85
 
 
 class Grupo(QWidget):
@@ -26,16 +26,16 @@ class Grupo(QWidget):
         rotulo.setObjectName("rotuloGrupo")
         rotulo.setAlignment(Qt.AlignCenter)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(5, 1, 5, 0)
+        lay.setContentsMargins(4, 0, 4, 0)
         lay.setSpacing(0)
         lay.addLayout(self.fila, 1)
         lay.addWidget(rotulo)
 
-    def boton(self, texto: str, icono: str, accion=None, color: str = tema.TEXTO2, ayuda: str = "",
+    def boton(self, texto: str, icono: str, accion=None, color: str = "", ayuda: str = "",
               marcable: bool = False) -> QToolButton:
         b = QToolButton()
         b.setText(texto)
-        b.setIcon(iconos.icono(icono, color))
+        b.setIcon(iconos.icono(icono, color or tema.TEXTO2))
         b.setIconSize(TAMANIO_ICONO)
         b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         b.setMinimumSize(ANCHO_BOTON, ALTO_BOTON)
@@ -79,7 +79,7 @@ class Ribbon(QTabWidget):
         w = QWidget()
         w.setObjectName("paginaRibbon")
         fila = QHBoxLayout(w)
-        fila.setContentsMargins(4, 1, 4, 1)
+        fila.setContentsMargins(2, 1, 2, 0)
         fila.setSpacing(0)
         for g in grupos:
             fila.addWidget(g)

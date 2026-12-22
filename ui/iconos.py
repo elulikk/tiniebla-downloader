@@ -5,6 +5,8 @@ from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
+from ui import tema
+
 _TRAZOS = {
     "agregar": '<path d="M12 5v14M5 12h14"/>',
     "pegar": '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h6"/>',
@@ -65,5 +67,5 @@ def pixmap(nombre: str, color: str, lado: int = 28) -> QPixmap:
 
 def icono(nombre: str, color: str) -> QIcon:
     i = QIcon(pixmap(nombre, color))
-    i.addPixmap(pixmap(nombre, "#4a505c"), QIcon.Disabled)
+    i.addPixmap(pixmap(nombre, tema.DESHABILITADO), QIcon.Disabled)
     return i

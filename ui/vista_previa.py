@@ -52,7 +52,7 @@ class _Imagen(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumSize(80, 60)
-        self.setStyleSheet(f"color:{tema.APAGADO};font-size:12pt;background:#000000")
+        self.setStyleSheet("color:#9aa4b2;font-size:12pt;background:#000000")
 
     def texto(self, texto: str) -> None:
         self.foto = QPixmap()
@@ -137,6 +137,8 @@ class Reproductor(QWidget):
             w.setFocusPolicy(Qt.NoFocus)
 
         self.controles = QWidget()
+        self.controles.setObjectName("controlesReproductor")
+        self.controles.setAttribute(Qt.WA_StyledBackground, True)
         fila = QHBoxLayout(self.controles)
         fila.setContentsMargins(8, 4, 8, 4)
         fila.setSpacing(8)
@@ -350,6 +352,20 @@ class Reproductor(QWidget):
         self.boton_mudo.setStyleSheet(
             "padding:3px 10px;" + (f"color:{tema.AMBAR};border-color:{tema.AMBAR};font-weight:bold" if mudo else ""))
 
+    def _estilo_pantalla(self) -> None:
+        self.setStyleSheet("QWidget#reproductor { background: #000000; }"
+                           f"QWidget#controlesReproductor {{ background: {tema.FONDO}; }}")
+
+    def retemar(self) -> None:
+        andando = self.reproductor.playbackState() == QMediaPlayer.PlayingState
+        for b, icono in ((self.boton, "pausar" if andando else "iniciar"), (self.recargar, "reintentar"),
+                         (self.boton_pantalla, "ventana" if self.en_pantalla_completa else "completa")):
+            b.setIcon(iconos.icono(icono, tema.TEXTO2))
+        self.aviso.setStyleSheet(f"color:{tema.AMBAR};padding:2px 8px")
+        self._pintar_mudo()
+        if self.en_pantalla_completa:
+            self._estilo_pantalla()
+
     # ─── Pantalla completa ────────────────────────────────────────────────────
 
     def alternar_pantalla(self) -> None:
@@ -368,7 +384,7 @@ class Reproductor(QWidget):
         self.setParent(None)
         self.setWindowFlags(Qt.Window)
         self.setWindowTitle(f"Reproductor · {self.d.nombre}")
-        self.setStyleSheet("QWidget#reproductor { background: #000000; }")
+        self._estilo_pantalla()
         self.setScreen(pantalla)
         self.setGeometry(pantalla.geometry())
         self.showFullScreen()
