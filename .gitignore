@@ -6,3 +6,6 @@ _datos_revision/
 .venv/
 .claude/worktrees/
 .claude/settings.local.json
+
+# Instalador: caché de descargas y salida
+instalador/_*/
