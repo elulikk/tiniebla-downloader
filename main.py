@@ -5,12 +5,25 @@ Abrir: pythonw main.py   (o el acceso directo del escritorio)
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+RAIZ = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, RAIZ)
 
-from tdl import actualizador  # noqa: E402
+
+def recuperar_actualizacion() -> None:
+    """Si una actualización quedó a medias, vuelve a la versión anterior ANTES de cargar el resto del programa."""
+    from tdl import reemplazo
+    if reemplazo.recuperar(RAIZ) == reemplazo.DESHECHO:
+        # Este proceso ya leyó archivos de la versión a medias: se empieza de nuevo
+        import subprocess
+        subprocess.Popen([sys.executable, os.path.join(RAIZ, "main.py"), *sys.argv[1:]], cwd=RAIZ)
+        sys.exit(0)
 
 
 def main() -> int:
+    recuperar_actualizacion()
+    from tdl import actualizador
+    from tdl.config import sumar_herramientas
+    sumar_herramientas()
     actualizador.esperar_a_la_anterior(sys.argv)
     if sys.platform == "win32":
         import ctypes

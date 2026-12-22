@@ -72,7 +72,9 @@ def opciones_base(ajustes: Ajustes | None = None) -> dict:
     opciones = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _Silencio(),
                 "socket_timeout": 20, "retries": 10, "fragment_retries": 10, "concurrent_fragment_downloads": 4}
     # YouTube necesita un motor de JavaScript para mostrar todos los formatos
-    motores = {m: {} for m, exe in (("deno", "deno"), ("node", "node"), ("bun", "bun")) if shutil.which(exe)}
+    # yt-dlp usa el mejor de los que haya (deno, después node); qjs es el que trae la copia instalada
+    motores = {m: {} for m, exe in (("deno", "deno"), ("node", "node"), ("quickjs", "qjs"), ("bun", "bun"))
+               if shutil.which(exe)}
     if motores:
         opciones["js_runtimes"] = motores
     ffmpeg = shutil.which("ffmpeg")
@@ -271,6 +273,7 @@ def bajar(d, gestor, parar: threading.Event) -> None:
         opciones["ratelimit"] = min(limites) * 1024
     try:
         with yt_dlp.YoutubeDL(opciones) as ydl:
+            exigir_ffmpeg(ydl)
             info = ydl.extract_info(d.url, download=True)
     except yt_dlp.utils.DownloadCancelled as e:
         raise Detenida() from e
@@ -290,6 +293,22 @@ def bajar(d, gestor, parar: threading.Event) -> None:
 
 
 # ─── ffmpeg ───────────────────────────────────────────────────────────────────
+
+SIN_FFMPEG = ("Para este video hace falta ffmpeg (el video y el audio vienen por separado) y no está en esta PC. "
+              "Volvé a instalar Tiniebla Downloader o instalalo con: winget install ffmpeg")
+
+
+def exigir_ffmpeg(ydl) -> None:
+    """Sin ffmpeg, yt-dlp bajaría video y audio sueltos con solo un aviso: que falle antes y diciendo por qué."""
+    if shutil.which("ffmpeg"):
+        return
+    procesar = ydl.process_info
+
+    def revisar(info):
+        if len(info.get("requested_formats") or []) > 1:
+            raise RuntimeError(SIN_FFMPEG)
+        return procesar(info)
+    ydl.process_info = revisar
 
 def _sin_ventana() -> dict:
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}

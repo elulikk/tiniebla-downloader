@@ -67,6 +67,7 @@ class DialogoActualizar(QDialog):
         self.setWindowTitle(f"Actualizar {APP_NOMBRE}")
         self.setMinimumSize(560, 460)
         self._act = Actualizador()
+        self._act.commit = estado.commit
         self._senales = _Senales()
         self._senales.paso.connect(self._paso)
         self._senales.fin.connect(self._fin)
